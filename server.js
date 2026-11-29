@@ -1409,12 +1409,38 @@ const GRANTEE_CACHE_TTL_MS = 30000;
 const OTP_EXPIRY_SECONDS = 600;          // 10 minutes validity to prevent timeout on delayed carrier towers
 const OTP_RESEND_COOLDOWN_SECONDS = 30;  // 30 seconds resend cooldown
 
-function invalidateGranteeCache(identifier) {
-    if (!identifier) return;
-    const cleanId = String(identifier).trim();
-    const cleanNo = cleanId.replace(/[- ]/g, '');
-    granteeEligibilityCache.delete(cleanId);
-    if (cleanNo) granteeEligibilityCache.delete(cleanNo);
+function invalidateGranteeCache(identifier, granteeRecord = null) {
+    const keys = new Set();
+    const addKey = (val) => {
+        if (!val) return;
+        const clean = String(val).trim();
+        if (!clean) return;
+        keys.add(clean);
+        const stripped = clean.replace(/[- ]/g, '');
+        if (stripped) keys.add(stripped);
+    };
+    addKey(identifier);
+    if (granteeRecord && typeof granteeRecord === 'object') {
+        addKey(granteeRecord.student_no);
+        addKey(granteeRecord.studentId);
+        addKey(granteeRecord.email_address);
+        addKey(granteeRecord.email);
+        addKey(granteeRecord.uid);
+        addKey(granteeRecord.id);
+    }
+    for (const k of keys) {
+        granteeEligibilityCache.delete(k);
+    }
+    for (const [cacheKey, entry] of granteeEligibilityCache.entries()) {
+        const g = entry?.rawGrantee;
+        if (!g) continue;
+        const gNo = String(g.student_no || g.studentId || '').trim();
+        const gNoStripped = gNo.replace(/[- ]/g, '');
+        const gUid = String(g.uid || '').trim();
+        if ((gNo && keys.has(gNo)) || (gNoStripped && keys.has(gNoStripped)) || (gUid && keys.has(gUid))) {
+            granteeEligibilityCache.delete(cacheKey);
+        }
+    }
 }
 
 /**
@@ -1804,6 +1830,12 @@ function isFirstLoginCompleted(studentId, granteeRecord = null) {
             if (cleanNo) completedFirstLoginStudents.add(cleanNo);
             return true;
         }
+
+        // Authoritative DB record exists with NO first-login completion markers
+        // (e.g., freshly imported or re-imported grantee): do NOT let stale local memory bypass OTP!
+        completedFirstLoginStudents.delete(cleanId);
+        if (cleanNo) completedFirstLoginStudents.delete(cleanNo);
+        return false;
     }
 
     if (completedFirstLoginStudents.has(cleanId) || (cleanNo && completedFirstLoginStudents.has(cleanNo))) {
@@ -4041,7 +4073,8 @@ const server = http.createServer(async (req, res) => {
                         expiresAt: prevSession.expiresAt
                     }) : null;
 
-                    if (now < prevChannelCooldownUntil && now < prevSession.expiresAt) {
+                    const prevSameChannelFailed = prevSession.channel === selectedChannel && prevSession.deliveryStatus === 'failed';
+                    if (!prevSameChannelFailed && now < prevChannelCooldownUntil && now < prevSession.expiresAt) {
                         const waitSecs = Math.max(1, Math.ceil((prevChannelCooldownUntil - now) / 1000));
                         const remExpire = Math.max(30, Math.ceil((prevSession.expiresAt - now) / 1000));
                         const activeDest = selectedChannel === 'email' ? displayMaskedEmail : displayMaskedPhone;
@@ -4207,6 +4240,10 @@ const server = http.createServer(async (req, res) => {
                         });
                         const fallbackFastWaitMs = altChannel === 'email' ? 6500 : 4200;
                         await awaitFastOtpDispatch(fallbackPromise, fallbackFastWaitMs);
+                    } else {
+                        // Reset cooldown on failed channel so student can immediately retry or switch channels
+                        sessionObj.channelCooldowns[selectedChannel] = 0;
+                        sessionObj.resendAvailableAt = 0;
                     }
                 }
 

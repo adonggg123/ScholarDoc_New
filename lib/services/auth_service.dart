@@ -122,7 +122,7 @@ class AuthService {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 15));
       } catch (connErr) {
         ApiConfig.clearWorkingBaseUrl();
         lastConnectionError = connErr;
@@ -270,7 +270,7 @@ class AuthService {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 15));
       } catch (connErr) {
         ApiConfig.clearWorkingBaseUrl();
         lastErr = connErr;
@@ -345,7 +345,7 @@ class AuthService {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 15));
       } catch (connErr) {
         ApiConfig.clearWorkingBaseUrl();
         lastErr = connErr;
@@ -572,9 +572,12 @@ class AuthService {
     }
 
     final meta = user.userMetadata;
+    // Only trust auth userMetadata fallback when no authoritative DB row contradicted it
+    // (or when the user has explicitly set a custom password).
     if (getPasswordSecurityInfo().hasCustomPassword ||
-        meta?['first_login_completed'] == true ||
-        meta?['otp_verified_at'] != null) {
+        (resolvedProfile == null &&
+            (meta?['first_login_completed'] == true ||
+                meta?['otp_verified_at'] != null))) {
       return true;
     }
 
@@ -799,7 +802,7 @@ class AuthService {
               headers: {'Content-Type': 'application/json'},
               body: jsonEncode(payload),
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 15));
       } catch (connErr) {
         ApiConfig.clearWorkingBaseUrl();
         lastErr = connErr;
@@ -1313,13 +1316,28 @@ class AuthService {
         password: authPassword,
       );
 
-      // 2. Save student details to Supabase database under 'students' table
+      // 2. Save student details to Supabase database under 'student_grantees' table
       if (response.user != null) {
+        final docsMap = Map<String, dynamic>.from(
+          (studentData['documents'] is Map) ? studentData['documents'] as Map : {},
+        );
+        docsMap['auth_email'] = authEmail;
+        docsMap['first_login_completed'] = false;
+
+        studentData.remove('authEmail');
         studentData['uid'] = response.user!.id;
-        studentData['authEmail'] = authEmail; // Track the internal auth email
+        studentData['documents'] = docsMap;
         // createdAt is handled by the DB default NOW()
 
-        await _supabase.from('student_grantees').insert(studentData);
+        try {
+          await _supabase.from('student_grantees').insert(studentData);
+        } catch (insertErr) {
+          // Never leave an unverified Supabase Auth session active if DB insert fails
+          try {
+            await _supabase.auth.signOut();
+          } catch (_) {}
+          rethrow;
+        }
 
         // Log Activity
         await _auditService.logActivity(
@@ -1683,6 +1701,18 @@ class AuthService {
             );
             if (signUpRes.user != null) {
               authResponse = signUpRes;
+              // Ensure an active session is established when signUp creates the account
+              if (signUpRes.session == null) {
+                try {
+                  final signInAfterSignUp = await _supabase.auth.signInWithPassword(
+                    email: provEmail,
+                    password: autoProvisionPassword,
+                  );
+                  if (signInAfterSignUp.user != null) {
+                    authResponse = signInAfterSignUp;
+                  }
+                } catch (_) {}
+              }
               debugPrint(
                 'AuthService: Auto-provisioning SUCCESS with $provEmail (UID: ${signUpRes.user!.id})',
               );
@@ -1694,6 +1724,7 @@ class AuthService {
                         : {},
                   );
                   existingDocs['auth_email'] = provEmail;
+                  existingDocs.remove('first_login_otp');
                   if (otpJustVerified) {
                     existingDocs['first_login_completed'] = true;
                     existingDocs['otp_verified_at'] =
