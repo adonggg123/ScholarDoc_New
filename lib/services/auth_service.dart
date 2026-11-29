@@ -911,6 +911,348 @@ class AuthService {
     );
   }
 
+  // ═══════════════════════════════════════════════════════════════════════════
+  // FORGOT PASSWORD OTP RECOVERY METHODS (Isolated from Login & Change Password)
+  // ═══════════════════════════════════════════════════════════════════════════
+
+  /// Returns the canonical auth email when a student's password was reset via
+  /// Forgot Password and strict canonical auth enforcement is enabled.
+  static String? resolveEnforcedCanonicalAuthEmail(Map<String, dynamic>? record) {
+    if (record == null) return null;
+    final docs = record['documents'];
+    if (docs is! Map) return null;
+    if (docs['enforce_canonical_auth_email'] != true) return null;
+    final canonical = (docs['auth_email'] ?? docs['authEmail'])?.toString().trim();
+    if (canonical == null || canonical.isEmpty || !canonical.contains('@')) {
+      return null;
+    }
+    return canonical;
+  }
+
+  /// Looks up the student grantee account and returns available OTP verification
+  /// methods (Email / SMS) and masked contact targets for Forgot Password.
+  Future<Map<String, dynamic>> getForgotPasswordOtpChannels({
+    required String studentId,
+  }) async {
+    final cleanId = studentId.trim();
+    if (cleanId.isEmpty) {
+      throw Exception('Please enter your Student ID.');
+    }
+    if (isAdminIdentifier(cleanId)) {
+      throw Exception(
+        'Forgot Password via OTP is available for student scholar accounts only.',
+      );
+    }
+
+    final candidates = await ApiConfig.resolveFastCandidates();
+    dynamic lastErr;
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty && !kIsWeb) continue;
+      http.Response res;
+      try {
+        final uri = Uri.parse('$candidate/api/auth/forgot-password/otp/channels');
+        res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({'studentId': cleanId}),
+            )
+            .timeout(const Duration(seconds: 15));
+      } catch (connErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = connErr;
+        continue;
+      }
+
+      Map<String, dynamic> data;
+      try {
+        final decoded = jsonDecode(res.body);
+        data = decoded is Map<String, dynamic>
+            ? decoded
+            : Map<String, dynamic>.from(decoded as Map);
+      } catch (parseErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = parseErr;
+        continue;
+      }
+
+      if (candidate.isNotEmpty) {
+        ApiConfig.setWorkingBaseUrl(candidate);
+      }
+
+      if (res.statusCode == 200 && data['success'] == true) {
+        return data;
+      }
+
+      final errMsg =
+          data['error'] ?? data['message'] ?? 'Unable to find student account.';
+      throw Exception(errMsg);
+    }
+
+    debugPrint('AuthService.getForgotPasswordOtpChannels error: $lastErr');
+    throw Exception(
+      'Unable to reach the verification server. Please check your internet connection and try again.',
+    );
+  }
+
+  /// Dispatches (or resends / switches) a 6-digit password reset OTP via Email or SMS.
+  Future<Map<String, dynamic>> sendForgotPasswordOtp({
+    required String studentId,
+    required String channel,
+  }) async {
+    final cleanId = studentId.trim();
+    final cleanChannel = channel.trim().toLowerCase();
+    if (cleanId.isEmpty) {
+      throw Exception('Student ID is required to send a verification code.');
+    }
+    if (cleanChannel != 'email' && cleanChannel != 'sms') {
+      throw Exception('Please select Email or SMS as your verification method.');
+    }
+
+    final candidates = await ApiConfig.resolveFastCandidates();
+    dynamic lastErr;
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty && !kIsWeb) continue;
+      http.Response res;
+      try {
+        final uri = Uri.parse('$candidate/api/auth/forgot-password/otp/send');
+        res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'studentId': cleanId,
+                'channel': cleanChannel,
+              }),
+            )
+            .timeout(const Duration(seconds: 15));
+      } catch (connErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = connErr;
+        continue;
+      }
+
+      Map<String, dynamic> data;
+      try {
+        final decoded = jsonDecode(res.body);
+        data = decoded is Map<String, dynamic>
+            ? decoded
+            : Map<String, dynamic>.from(decoded as Map);
+      } catch (parseErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = parseErr;
+        continue;
+      }
+
+      if (candidate.isNotEmpty) {
+        ApiConfig.setWorkingBaseUrl(candidate);
+      }
+
+      if (res.statusCode == 200 && data['success'] == true) {
+        return data;
+      }
+
+      final errMsg =
+          data['error'] ?? data['message'] ?? 'Failed to send verification code.';
+      throw Exception(errMsg);
+    }
+
+    debugPrint('AuthService.sendForgotPasswordOtp error: $lastErr');
+    throw Exception(
+      'Unable to reach the verification server to send your OTP. Please check your connection and try again.',
+    );
+  }
+
+  /// Queries live delivery status telemetry for an active forgot-password OTP session.
+  Future<Map<String, dynamic>?> getForgotPasswordOtpDeliveryStatus({
+    required String studentId,
+  }) async {
+    final cleanId = studentId.trim();
+    if (cleanId.isEmpty) return null;
+    final candidates = await ApiConfig.resolveFastCandidates();
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty && !kIsWeb) continue;
+      try {
+        final uri = Uri.parse(
+          '$candidate/api/auth/forgot-password/otp/delivery-status?studentId=${Uri.encodeComponent(cleanId)}',
+        );
+        final res = await http.get(uri).timeout(const Duration(milliseconds: 2500));
+        if (res.statusCode == 200) {
+          if (candidate.isNotEmpty) {
+            ApiConfig.setWorkingBaseUrl(candidate);
+          }
+          final decoded = jsonDecode(res.body);
+          if (decoded is Map<String, dynamic>) return decoded;
+          if (decoded is Map) return Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Verifies the 6-digit forgot-password OTP and returns a single-use `resetToken`.
+  Future<Map<String, dynamic>> verifyForgotPasswordOtp({
+    required String studentId,
+    required String otp,
+    String? challengeToken,
+  }) async {
+    final cleanId = studentId.trim();
+    final cleanOtp = otp.trim();
+    final candidates = await ApiConfig.resolveFastCandidates();
+    dynamic lastErr;
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty && !kIsWeb) continue;
+      http.Response res;
+      try {
+        final uri = Uri.parse('$candidate/api/auth/forgot-password/otp/verify');
+        final payload = <String, dynamic>{
+          'studentId': cleanId,
+          'otp': cleanOtp,
+        };
+        if (challengeToken != null && challengeToken.trim().isNotEmpty) {
+          payload['challengeToken'] = challengeToken.trim();
+        }
+        res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode(payload),
+            )
+            .timeout(const Duration(seconds: 15));
+      } catch (connErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = connErr;
+        continue;
+      }
+
+      Map<String, dynamic> data;
+      try {
+        final decoded = jsonDecode(res.body);
+        data = decoded is Map<String, dynamic>
+            ? decoded
+            : Map<String, dynamic>.from(decoded as Map);
+      } catch (parseErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = parseErr;
+        continue;
+      }
+
+      if (candidate.isNotEmpty) {
+        ApiConfig.setWorkingBaseUrl(candidate);
+      }
+
+      if (res.statusCode == 200 &&
+          data['verified'] == true &&
+          (data['resetToken']?.toString().trim().isNotEmpty ?? false)) {
+        return data;
+      }
+
+      final errMsg = data['error'] ?? data['message'] ?? 'OTP verification failed.';
+      throw Exception(errMsg);
+    }
+
+    debugPrint('AuthService.verifyForgotPasswordOtp error: $lastErr');
+    throw Exception(
+      'Unable to reach the verification server. Please check your network connection and try again.',
+    );
+  }
+
+  /// Completes the forgot-password reset using a verified single-use `resetToken`.
+  Future<Map<String, dynamic>> resetForgottenStudentPassword({
+    required String studentId,
+    required String resetToken,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final cleanId = studentId.trim();
+    final cleanToken = resetToken.trim();
+    if (cleanId.isEmpty) {
+      throw Exception('Student ID is required to reset your password.');
+    }
+    if (cleanToken.isEmpty) {
+      throw Exception(
+        'OTP verification is required before resetting your password.',
+      );
+    }
+
+    final cleanNo = cleanId.replaceAll('-', '').replaceAll(' ', '');
+    final newErr = PasswordPolicy.validateNewPassword(
+      newPassword,
+      studentIds: {cleanId, if (cleanNo.isNotEmpty) cleanNo},
+    );
+    if (newErr != null) {
+      throw Exception(newErr);
+    }
+
+    final confirmErr = PasswordPolicy.validateConfirmPassword(
+      confirmPassword,
+      newPassword,
+    );
+    if (confirmErr != null) {
+      throw Exception(confirmErr);
+    }
+
+    final candidates = await ApiConfig.resolveFastCandidates();
+    dynamic lastErr;
+
+    for (final candidate in candidates) {
+      if (candidate.isEmpty && !kIsWeb) continue;
+      http.Response res;
+      try {
+        final uri = Uri.parse('$candidate/api/auth/forgot-password/reset');
+        res = await http
+            .post(
+              uri,
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'studentId': cleanId,
+                'resetToken': cleanToken,
+                'newPassword': newPassword,
+                'confirmPassword': confirmPassword,
+              }),
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (connErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = connErr;
+        continue;
+      }
+
+      Map<String, dynamic> data;
+      try {
+        final decoded = jsonDecode(res.body);
+        data = decoded is Map<String, dynamic>
+            ? decoded
+            : Map<String, dynamic>.from(decoded as Map);
+      } catch (parseErr) {
+        ApiConfig.clearWorkingBaseUrl();
+        lastErr = parseErr;
+        continue;
+      }
+
+      if (candidate.isNotEmpty) {
+        ApiConfig.setWorkingBaseUrl(candidate);
+      }
+
+      if (res.statusCode == 200 && data['success'] == true) {
+        return data;
+      }
+
+      final errMsg =
+          data['error'] ?? data['message'] ?? 'Unable to reset password.';
+      throw Exception(errMsg);
+    }
+
+    debugPrint('AuthService.resetForgottenStudentPassword error: $lastErr');
+    throw Exception(
+      'Unable to reach the server to reset your password. Please check your connection and try again.',
+    );
+  }
+
   /// Shared prerequisite validator for student password changes:
   /// checks active session, first-login completion, [PasswordPolicy] rules,
   /// and cryptographically verifies the student's current password.
@@ -1574,46 +1916,59 @@ class AuthService {
       }
 
       final cleanNo = trimmedId.replaceAll('-', '').replaceAll(' ', '');
-      candidateEmails.add(primaryEmail);
-      candidateEmails.add(_getAuthEmail(trimmedId));
-      candidateEmails.add('${trimmedId}_auth@scholardoc.com');
-      if (cleanNo.isNotEmpty) {
-        candidateEmails.add('${cleanNo}_auth@scholardoc.com');
-      }
-      candidateEmails.add('${primaryStudentNo}_auth@scholardoc.com');
+      final String? enforcedCanonicalEmail =
+          resolveEnforcedCanonicalAuthEmail(firstRecord);
       addStudentIdVariant(trimmedId);
       addStudentIdVariant(primaryStudentNo);
 
-      for (final data in matchingRecords) {
-        final sNo = data['student_no']?.toString().trim();
-        final sId = data['studentId']?.toString().trim();
-        final authEmailField = data['authEmail']?.toString().trim();
-        final emailField = (data['email_address'] ?? data['email'])
-            ?.toString()
-            .trim();
+      if (enforcedCanonicalEmail != null) {
+        // After a verified password reset, authenticate strictly against the canonical
+        // linked auth identity so superseded forgotten passwords are never accepted.
+        candidateEmails.add(enforcedCanonicalEmail);
+        for (final data in matchingRecords) {
+          addStudentIdVariant(data['student_no']?.toString());
+          addStudentIdVariant(data['studentId']?.toString());
+        }
+      } else {
+        candidateEmails.add(primaryEmail);
+        candidateEmails.add(_getAuthEmail(trimmedId));
+        candidateEmails.add('${trimmedId}_auth@scholardoc.com');
+        if (cleanNo.isNotEmpty) {
+          candidateEmails.add('${cleanNo}_auth@scholardoc.com');
+        }
+        candidateEmails.add('${primaryStudentNo}_auth@scholardoc.com');
 
-        if (data['documents'] is Map) {
-          final docMap = data['documents'] as Map;
-          final docAuthEmail = (docMap['auth_email'] ?? docMap['authEmail'])?.toString().trim();
-          if (docAuthEmail != null && docAuthEmail.isNotEmpty) {
-            candidateEmails.add(docAuthEmail);
+        for (final data in matchingRecords) {
+          final sNo = data['student_no']?.toString().trim();
+          final sId = data['studentId']?.toString().trim();
+          final authEmailField = data['authEmail']?.toString().trim();
+          final emailField = (data['email_address'] ?? data['email'])
+              ?.toString()
+              .trim();
+
+          if (data['documents'] is Map) {
+            final docMap = data['documents'] as Map;
+            final docAuthEmail = (docMap['auth_email'] ?? docMap['authEmail'])?.toString().trim();
+            if (docAuthEmail != null && docAuthEmail.isNotEmpty) {
+              candidateEmails.add(docAuthEmail);
+            }
           }
-        }
-        if (sNo != null && sNo.isNotEmpty) {
-          candidateEmails.add(_getAuthEmail(sNo));
-          candidateEmails.add('${sNo}_auth@scholardoc.com');
-          addStudentIdVariant(sNo);
-        }
-        if (sId != null && sId.isNotEmpty) {
-          candidateEmails.add(_getAuthEmail(sId));
-          candidateEmails.add('${sId}_auth@scholardoc.com');
-          addStudentIdVariant(sId);
-        }
-        if (authEmailField != null && authEmailField.isNotEmpty) {
-          candidateEmails.add(authEmailField);
-        }
-        if (emailField != null && emailField.isNotEmpty) {
-          candidateEmails.add(emailField);
+          if (sNo != null && sNo.isNotEmpty) {
+            candidateEmails.add(_getAuthEmail(sNo));
+            candidateEmails.add('${sNo}_auth@scholardoc.com');
+            addStudentIdVariant(sNo);
+          }
+          if (sId != null && sId.isNotEmpty) {
+            candidateEmails.add(_getAuthEmail(sId));
+            candidateEmails.add('${sId}_auth@scholardoc.com');
+            addStudentIdVariant(sId);
+          }
+          if (authEmailField != null && authEmailField.isNotEmpty) {
+            candidateEmails.add(authEmailField);
+          }
+          if (emailField != null && emailField.isNotEmpty) {
+            candidateEmails.add(emailField);
+          }
         }
       }
 

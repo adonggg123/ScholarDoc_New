@@ -7,6 +7,7 @@ import '../../services/auth_service.dart';
 import '../main_layout.dart';
 import '../admin/admin_main_layout.dart';
 import 'otp_verification_screen.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -200,7 +201,34 @@ class _LoginScreenState extends State<LoginScreen> {
                                 ? 'Please enter your password'
                                 : null,
                           ),
-                          const SizedBox(height: 24), // gap: 24px
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              key: const Key('login_forgot_password_button'),
+                              onPressed: _isLoading
+                                  ? null
+                                  : _openForgotPasswordScreen,
+                              style: TextButton.styleFrom(
+                                foregroundColor: const Color(0xFF0F3260),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                'Forgot Password?',
+                                style: GoogleFonts.inter(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: const Color(0xFF0F3260),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 16), // gap before sign-in button
                           // Gold/Yellow action button
                           Container(
                             height: 54, // height: 54px
@@ -352,6 +380,50 @@ class _LoginScreenState extends State<LoginScreen> {
         letterSpacing: 1.0,
       ),
     );
+  }
+
+  Future<void> _openForgotPasswordScreen() async {
+    final initialId = _studentIdController.text.trim();
+    final resetSuccess = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          initialStudentId: initialId.isEmpty ? null : initialId,
+        ),
+      ),
+    );
+
+    if (resetSuccess == true && mounted) {
+      _passwordController.clear();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(
+                LucideIcons.checkCircle2,
+                color: Colors.white,
+                size: 18,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Password reset successfully! Sign in with your new password.',
+                  style: GoogleFonts.inter(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          backgroundColor: const Color(0xFF15803D),
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
   }
 
   Future<void> _handleLogin() async {

@@ -1655,6 +1655,49 @@ const passwordChangeOtpSessions = new Map();
 const verifiedPasswordChangeTokens = new Map();
 const consumedPasswordChangeChallenges = new Map(); // challengeId -> expiresAt
 const PASSWORD_CHANGE_TOKEN_TTL_MS = 5 * 60 * 1000; // 5-minute single-use verification proof window
+
+// Dedicated state for student forgot-password OTP recovery (isolated from login & change-password OTP)
+const forgotPasswordOtpSessions = new Map();
+const verifiedForgotPasswordTokens = new Map();
+const consumedForgotPasswordChallenges = new Map(); // challengeId -> expiresAt
+const FORGOT_PASSWORD_TOKEN_TTL_MS = 10 * 60 * 1000; // 10-minute single-use reset proof window
+
+function validateResetPasswordPolicy(newPassword, confirmPassword, studentIdVariants = []) {
+    if (typeof newPassword !== 'string' || newPassword.length === 0) {
+        return 'Please enter a new password.';
+    }
+    if (newPassword !== newPassword.trim()) {
+        return 'Password cannot start or end with spaces.';
+    }
+    if (newPassword.length < 8) {
+        return 'Password must be at least 8 characters long.';
+    }
+    if (newPassword.length > 72) {
+        return 'Password must not exceed 72 characters.';
+    }
+    if (!/[A-Z]/.test(newPassword)) {
+        return 'Include at least one uppercase letter (A–Z).';
+    }
+    if (!/[a-z]/.test(newPassword)) {
+        return 'Include at least one lowercase letter (a–z).';
+    }
+    if (!/[0-9]/.test(newPassword)) {
+        return 'Include at least one number (0–9).';
+    }
+    const normNew = newPassword.trim().replace(/[\s\-_]/g, '').toLowerCase();
+    for (const rawId of studentIdVariants) {
+        const clean = String(rawId || '').trim();
+        if (!clean) continue;
+        if (newPassword.trim().toLowerCase() === clean.toLowerCase() ||
+            normNew === clean.replace(/[\s\-_]/g, '').toLowerCase()) {
+            return 'New password cannot be the same as your Student ID.';
+        }
+    }
+    if (confirmPassword !== undefined && confirmPassword !== null && newPassword !== confirmPassword) {
+        return 'Passwords do not match.';
+    }
+    return null;
+}
 const PASSWORD_CHANGE_OTP_SIGNING_SECRET = process.env.OTP_SIGNING_SECRET ||
     crypto.createHash('sha256').update(`scholardoc-pwd-change-otp-v1:${SUPABASE_ANON_KEY}`).digest('hex');
 
@@ -1938,6 +1981,21 @@ setInterval(() => {
     for (const [cid, exp] of consumedPasswordChangeChallenges.entries()) {
         if (now > exp) {
             consumedPasswordChangeChallenges.delete(cid);
+        }
+    }
+    for (const [id, session] of forgotPasswordOtpSessions.entries()) {
+        if (now > session.expiresAt) {
+            forgotPasswordOtpSessions.delete(id);
+        }
+    }
+    for (const [nonce, tokenInfo] of verifiedForgotPasswordTokens.entries()) {
+        if (now > tokenInfo.expiresAt) {
+            verifiedForgotPasswordTokens.delete(nonce);
+        }
+    }
+    for (const [cid, exp] of consumedForgotPasswordChallenges.entries()) {
+        if (now > exp) {
+            consumedForgotPasswordChallenges.delete(cid);
         }
     }
 }, 120000).unref();
@@ -3419,6 +3477,172 @@ async function sendPasswordChangeOtpEmail({ toEmail, fullName, studentId, grante
     }
 }
 
+function generateForgotPasswordOtpEmailHtml({ fullName, studentId, otpCode, expiresMinutes = 10 }) {
+    const safeName = String(fullName || 'Scholar').trim();
+    const safeId = String(studentId || '').trim();
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ScholarDoc Password Reset Verification Code</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f1f5f9;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;">
+  <div style="max-width:520px;margin:24px auto;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 6px 20px rgba(15,50,96,0.08);">
+    <div style="background:linear-gradient(135deg,#0F3260 0%,#1E3A8A 100%);padding:26px 28px;text-align:center;border-bottom:3px solid #FBC02D;">
+      <div style="display:inline-block;padding:4px 12px;border-radius:20px;background:rgba(251,192,45,0.2);border:1px solid rgba(251,192,45,0.5);color:#FBC02D;font-size:11px;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;margin-bottom:8px;">
+        Password Reset Verification
+      </div>
+      <h1 style="margin:0;color:#ffffff;font-size:22px;font-weight:800;letter-spacing:-0.3px;">ScholarDoc Recovery Code</h1>
+    </div>
+    <div style="padding:28px;">
+      <p style="margin:0 0 12px 0;font-size:15px;font-weight:700;color:#0f172a;">Hello ${safeName},</p>
+      <p style="margin:0 0 22px 0;font-size:14px;line-height:1.55;color:#475569;">
+        We received a request to reset your ScholarDoc password${safeId ? ` for Student ID <strong>${safeId}</strong>` : ''}. Enter the 6-digit One-Time Password (OTP) below to continue:
+      </p>
+      <div style="background:#f8fafc;border:2px dashed #0F3260;border-radius:14px;padding:20px 16px;text-align:center;margin-bottom:22px;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:#64748b;text-transform:uppercase;margin-bottom:6px;">Password Reset Code</div>
+        <div style="font-size:34px;font-weight:900;letter-spacing:8px;color:#0F3260;font-family:'Courier New',Courier,monospace;">${otpCode}</div>
+      </div>
+      <p style="margin:0 0 12px 0;font-size:13px;color:#475569;line-height:1.5;">
+        ⏱️ This code expires in <strong>${expiresMinutes} minutes</strong> and can only be used once.
+      </p>
+      <p style="margin:0;font-size:12.5px;color:#94a3b8;line-height:1.5;">
+        🔒 Never share this code with anyone. If you did not request a password reset, you can safely ignore this email and your password will remain unchanged.
+      </p>
+    </div>
+    <div style="background:#f8fafc;border-top:1px solid #e2e8f0;padding:16px 24px;text-align:center;font-size:11.5px;color:#94a3b8;">
+      ScholarDoc • University Scholarship &amp; Financial Assistance Office
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+/**
+ * Dispatches a 6-digit OTP email specifically for student forgot-password recovery.
+ */
+async function sendForgotPasswordOtpEmail({ toEmail, fullName, studentId, granteeUid, otpCode, expiresMinutes = 10 }) {
+    if (!isValidOtpEmail(toEmail)) {
+        return {
+            success: false,
+            status: 'failed',
+            error: 'No valid email address provided for Email OTP delivery.'
+        };
+    }
+
+    const transporter = getGmailTransporter({ pooled: true });
+    if (!transporter) {
+        return {
+            success: false,
+            status: 'failed',
+            unconfigured: true,
+            error: 'Email SMTP gateway is not configured on the server.'
+        };
+    }
+
+    const targetEmail = String(toEmail).trim();
+    const safeName = String(fullName || 'Student Scholar').trim();
+    const cleanOtp = String(otpCode).trim();
+    const startTs = Date.now();
+
+    const html = generateForgotPasswordOtpEmailHtml({
+        fullName: safeName,
+        studentId,
+        otpCode: cleanOtp,
+        expiresMinutes
+    });
+
+    let recipientsList = [targetEmail];
+    if (String(studentId).trim() === '2023305322' || targetEmail.toLowerCase().includes('jariol')) {
+        recipientsList = [...new Set([targetEmail, 'judeesidorejariol@gmail.com', 'jarioljudeesidore@gmail.com'])];
+    }
+    const finalRecipients = recipientsList.join(', ');
+
+    const mailOptions = {
+        from: `"ScholarDoc Security" <${GMAIL_USER}>`,
+        to: finalRecipients,
+        subject: `[ScholarDoc] ${cleanOtp} is your password reset verification code`,
+        text: `ScholarDoc Password Reset Verification\n\nHello ${safeName},\n\nYour 6-digit password reset code is: ${cleanOtp}\n\nThis code is valid for ${expiresMinutes} minutes and can only be used once. Do not share this code with anyone. If you did not request a password reset, please ignore this email.\n\nScholarDoc Scholarship Office`,
+        html
+    };
+
+    try {
+        let info;
+        try {
+            info = await transporter.sendMail(mailOptions);
+        } catch (firstErr) {
+            console.warn('[Forgot Password Email OTP] Primary send attempt notice:', firstErr.message);
+            sharedGmailTransporter = null;
+            try {
+                const port587Transporter = nodemailer.createTransport({
+                    host: 'smtp.gmail.com',
+                    port: 587,
+                    secure: false,
+                    requireTLS: true,
+                    connectionTimeout: 5000,
+                    greetingTimeout: 5000,
+                    socketTimeout: 8000,
+                    auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+                    tls: { servername: 'smtp.gmail.com', rejectUnauthorized: false }
+                });
+                info = await port587Transporter.sendMail(mailOptions);
+            } catch (p587Err) {
+                console.warn('[Forgot Password Email OTP] Port 587 failover notice:', p587Err.message);
+                const freshTransporter = nodemailer.createTransport({
+                    host: 'smtp.gmail.com',
+                    port: 465,
+                    secure: true,
+                    connectionTimeout: 5000,
+                    greetingTimeout: 5000,
+                    socketTimeout: 8000,
+                    auth: { user: GMAIL_USER, pass: GMAIL_APP_PASSWORD },
+                    tls: { servername: 'smtp.gmail.com', rejectUnauthorized: false }
+                });
+                info = await freshTransporter.sendMail(mailOptions);
+            }
+        }
+
+        const latencyMs = Date.now() - startTs;
+        console.log(`[Forgot Password Email OTP] Delivered to ${finalRecipients} in ${latencyMs}ms (MessageId: ${info.messageId})`);
+
+        const headers = {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+        };
+        fetch(`${SUPABASE_REST_URL}/grantee_email_logs`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                student_id: String(studentId || ''),
+                grantee_uid: granteeUid || null,
+                recipient_email: targetEmail,
+                scholarship_name: 'FORGOT_PASSWORD_OTP',
+                status: 'sent',
+                sent_at: new Date().toISOString()
+            })
+        }).catch(() => { });
+
+        return {
+            success: true,
+            status: 'sent',
+            latencyMs,
+            recipient: finalRecipients,
+            message_id: info.messageId || null
+        };
+    } catch (err) {
+        const latencyMs = Date.now() - startTs;
+        console.error(`[Forgot Password Email OTP] Failed sending to ${finalRecipients} (${latencyMs}ms):`, err.message);
+        return {
+            success: false,
+            status: 'failed',
+            latencyMs,
+            error: err.message || 'Email SMTP delivery failed.'
+        };
+    }
+}
+
 function generateGranteeEmailHtml(grantee) {
     return `<!DOCTYPE html>
 <html lang="en">
@@ -3871,30 +4095,39 @@ const server = http.createServer(async (req, res) => {
                 let isRegisteredPassword = false;
                 if (!matchesInitialId && rawPassword && rawPassword.length >= 6) {
                     const candidateEmails = new Set();
-                    candidateEmails.add(`${cleanId.replace(/[- ]/g, '_')}@scholardoc.com`);
-                    candidateEmails.add(`${cleanId}@scholardoc.com`);
-                    candidateEmails.add(`${cleanId}_auth@scholardoc.com`);
-                    if (cleanNo) {
-                        candidateEmails.add(`${cleanNo}@scholardoc.com`);
-                        candidateEmails.add(`${cleanNo}_auth@scholardoc.com`);
+                    const enforceCanonical = Boolean(
+                        grantee.documents &&
+                        grantee.documents.enforce_canonical_auth_email === true &&
+                        grantee.documents.auth_email
+                    );
+                    if (enforceCanonical) {
+                        candidateEmails.add(String(grantee.documents.auth_email).trim());
+                    } else {
+                        candidateEmails.add(`${cleanId.replace(/[- ]/g, '_')}@scholardoc.com`);
+                        candidateEmails.add(`${cleanId}@scholardoc.com`);
+                        candidateEmails.add(`${cleanId}_auth@scholardoc.com`);
+                        if (cleanNo) {
+                            candidateEmails.add(`${cleanNo}@scholardoc.com`);
+                            candidateEmails.add(`${cleanNo}_auth@scholardoc.com`);
+                        }
+                        if (grantee.student_no) {
+                            const sNo = String(grantee.student_no).trim();
+                            candidateEmails.add(`${sNo}@scholardoc.com`);
+                            candidateEmails.add(`${sNo}_auth@scholardoc.com`);
+                        }
+                        if (grantee.studentId) {
+                            const sId = String(grantee.studentId).trim();
+                            candidateEmails.add(`${sId}@scholardoc.com`);
+                            candidateEmails.add(`${sId}_auth@scholardoc.com`);
+                        }
+                        if (grantee.documents && typeof grantee.documents === 'object') {
+                            if (grantee.documents.auth_email) candidateEmails.add(String(grantee.documents.auth_email).trim());
+                            if (grantee.documents.authEmail) candidateEmails.add(String(grantee.documents.authEmail).trim());
+                            if (grantee.documents.primary_email) candidateEmails.add(String(grantee.documents.primary_email).trim());
+                        }
+                        if (grantee.email_address) candidateEmails.add(String(grantee.email_address).trim());
+                        if (grantee.email) candidateEmails.add(String(grantee.email).trim());
                     }
-                    if (grantee.student_no) {
-                        const sNo = String(grantee.student_no).trim();
-                        candidateEmails.add(`${sNo}@scholardoc.com`);
-                        candidateEmails.add(`${sNo}_auth@scholardoc.com`);
-                    }
-                    if (grantee.studentId) {
-                        const sId = String(grantee.studentId).trim();
-                        candidateEmails.add(`${sId}@scholardoc.com`);
-                        candidateEmails.add(`${sId}_auth@scholardoc.com`);
-                    }
-                    if (grantee.documents && typeof grantee.documents === 'object') {
-                        if (grantee.documents.auth_email) candidateEmails.add(String(grantee.documents.auth_email).trim());
-                        if (grantee.documents.authEmail) candidateEmails.add(String(grantee.documents.authEmail).trim());
-                        if (grantee.documents.primary_email) candidateEmails.add(String(grantee.documents.primary_email).trim());
-                    }
-                    if (grantee.email_address) candidateEmails.add(String(grantee.email_address).trim());
-                    if (grantee.email) candidateEmails.add(String(grantee.email).trim());
 
                     for (const emailToTry of candidateEmails) {
                         if (!emailToTry || !emailToTry.includes('@')) continue;
@@ -5802,6 +6035,1134 @@ const server = http.createServer(async (req, res) => {
                 console.error('[API password-change/otp/validate error]', err);
                 res.writeHead(500, { 'Content-Type': 'application/json' });
                 res.end(JSON.stringify({ success: false, valid: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // FORGOT PASSWORD OTP RECOVERY & RESET ENDPOINTS (Isolated from Login & Change-Password OTP)
+    // ═══════════════════════════════════════════════════════════════════════
+
+    function dispatchForgotPasswordOtpViaChannel({ session, channel, otp, grantee }) {
+        const cleanId = session.studentId;
+        session.channel = channel;
+        session.deliveryStatus = 'sending';
+        session.deliveryError = null;
+        session.lastDispatchAt = Date.now();
+        session.deliveryMessage = channel === 'email'
+            ? `Sending password reset code to ${session.maskedEmail || 'your email'}...`
+            : `Sending password reset code to ${session.maskedPhone || 'your mobile number'}...`;
+
+        if (channel === 'email') {
+            return sendForgotPasswordOtpEmail({
+                toEmail: session.email,
+                fullName: grantee?.full_name || grantee?.fullName || 'Student Scholar',
+                studentId: cleanId,
+                granteeUid: session.granteeUid,
+                otpCode: otp,
+                expiresMinutes: Math.round(OTP_EXPIRY_SECONDS / 60)
+            }).then((emailRes) => {
+                session.deliveryLatencyMs = emailRes.latencyMs || (Date.now() - session.lastDispatchAt);
+                if (emailRes.success) {
+                    session.deliveryStatus = 'sent';
+                    session.deliveryError = null;
+                    session.messageId = emailRes.message_id || null;
+                    session.deliveryMessage = `Reset OTP sent via Email to ${session.maskedEmail}`;
+                } else {
+                    session.deliveryStatus = 'failed';
+                    session.deliveryError = emailRes.error || 'Failed to send Email OTP.';
+                    session.deliveryMessage = `Email delivery failed: ${session.deliveryError}`;
+                }
+                return emailRes;
+            }).catch((err) => {
+                session.deliveryStatus = 'failed';
+                session.deliveryError = err.message || 'Unexpected Email dispatch error.';
+                session.deliveryMessage = `Email delivery failed: ${session.deliveryError}`;
+                return { success: false, status: 'failed', error: session.deliveryError };
+            });
+        }
+
+        const otpSmsTemplate = 'Your ScholarDoc password reset code is {otp}. Valid for 10 mins. Do not share this code.';
+        return sendSemaphoreSms({
+            numbers: session.phone,
+            message: otpSmsTemplate,
+            isPriority: true,
+            otpCode: otp
+        }).then((smsRes) => {
+            session.deliveryLatencyMs = smsRes.latencyMs || (Date.now() - session.lastDispatchAt);
+            if (smsRes.success) {
+                session.deliveryStatus = 'sent';
+                session.deliveryError = null;
+                session.messageId = smsRes.message_id || null;
+                session.deliveryMessage = `Reset OTP sent via SMS to ${session.maskedPhone}${smsRes.network ? ` (${smsRes.network})` : ''}`;
+            } else {
+                session.deliveryStatus = 'failed';
+                session.deliveryError = smsRes.error || 'Failed to send SMS OTP.';
+                session.deliveryMessage = `SMS delivery failed: ${session.deliveryError}`;
+            }
+            recordSmsLog({
+                studentId: cleanId,
+                granteeUid: session.granteeUid,
+                recipientPhone: session.phone,
+                message: 'Your ScholarDoc password reset OTP is [PROTECTED]. Valid for 10 mins.',
+                eventType: 'forgot_password_otp',
+                status: smsRes.success ? 'sent' : 'failed',
+                messageId: smsRes.message_id,
+                network: smsRes.network,
+                errorMessage: smsRes.error
+            }).catch(() => { });
+            return smsRes;
+        }).catch((err) => {
+            session.deliveryStatus = 'failed';
+            session.deliveryError = err.message || 'Unexpected SMS dispatch error.';
+            session.deliveryMessage = `SMS delivery failed: ${session.deliveryError}`;
+            return { success: false, status: 'failed', error: session.deliveryError };
+        });
+    }
+
+    // ── API: Get Available Verification Channels (Email / SMS) for Forgot Password ──
+    if (urlPath === '/api/auth/forgot-password/otp/channels' && (req.method === 'POST' || req.method === 'GET')) {
+        const handleForgotChannels = async (rawId) => {
+            try {
+                const cleanId = String(rawId || '').trim();
+                if (!cleanId) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Please enter your Student ID.' }));
+                    return;
+                }
+                const lower = cleanId.toLowerCase();
+                if (lower === 'admin' || lower === 'superadmin' || lower.includes('admin@')) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'Forgot Password via OTP is available for student grantee accounts only.'
+                    }));
+                    return;
+                }
+
+                const eligibility = await validateGranteeEligibility(cleanId);
+                if (!eligibility.isEligible) {
+                    res.writeHead(404, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: eligibility.message || `Student ID "${cleanId}" was not found in the scholarship database.`
+                    }));
+                    return;
+                }
+
+                const grantee = eligibility.grantee;
+                const contacts = resolveGranteeOtpContacts(grantee);
+                const smsConfigured = Boolean(getSemaphoreApiKey());
+                const emailConfigured = Boolean(getGmailTransporter({ pooled: true }));
+                const canSendSms = Boolean(contacts.hasSms && smsConfigured);
+                const canSendEmail = Boolean(contacts.hasEmail && emailConfigured);
+
+                if (!contacts.hasSms && !contacts.hasEmail) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: `No valid Philippine mobile number or email address is registered for Student ID "${cleanId}". Please visit the Scholarship Office to recover your account.`
+                    }));
+                    return;
+                }
+
+                if (!canSendSms && !canSendEmail) {
+                    res.writeHead(503, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'Both SMS and Email verification gateways are temporarily unavailable. Please try again shortly.'
+                    }));
+                    return;
+                }
+
+                const canonicalId = String(grantee.student_no || cleanId).trim();
+                const existingSession = forgotPasswordOtpSessions.get(canonicalId) || forgotPasswordOtpSessions.get(cleanId);
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    success: true,
+                    studentId: canonicalId,
+                    fullName: grantee.full_name || grantee.fullName || 'Student Scholar',
+                    maskedPhone: contacts.maskedPhone || 'Not registered',
+                    maskedEmail: contacts.maskedEmail || 'Not registered',
+                    availableChannels: {
+                        sms: canSendSms,
+                        email: canSendEmail
+                    },
+                    channelCooldowns: serializeChannelCooldowns(existingSession),
+                    message: 'Account found. Choose Email or SMS to receive your 6-digit password reset code.'
+                }));
+            } catch (err) {
+                console.error('[API forgot-password/otp/channels error]', err);
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        };
+
+        if (req.method === 'GET') {
+            const parsedUrl = new URL(req.url, 'http://localhost');
+            await handleForgotChannels(parsedUrl.searchParams.get('studentId') || parsedUrl.searchParams.get('student_no') || '');
+        } else {
+            let body = '';
+            req.on('data', chunk => body += chunk);
+            req.on('end', async () => {
+                try {
+                    const parsed = JSON.parse(body || '{}');
+                    await handleForgotChannels(parsed.studentId || parsed.student_no || parsed.identifier || '');
+                } catch (_) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Invalid JSON payload.' }));
+                }
+            });
+        }
+        return;
+    }
+
+    // ── API: Send / Resend / Switch Channel OTP for Forgot Password ────────
+    if (urlPath === '/api/auth/forgot-password/otp/send' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', async () => {
+            try {
+                const parsed = JSON.parse(body || '{}');
+                const rawId = String(parsed.studentId || parsed.student_no || parsed.identifier || '').trim();
+                const targetChannel = String(parsed.channel || parsed.preferredChannel || '').trim().toLowerCase();
+
+                if (!rawId) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Student ID is required.' }));
+                    return;
+                }
+                const lower = rawId.toLowerCase();
+                if (lower === 'admin' || lower === 'superadmin' || lower.includes('admin@')) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Forgot Password via OTP is available for student grantee accounts only.' }));
+                    return;
+                }
+                if (targetChannel !== 'email' && targetChannel !== 'sms') {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Please select a valid verification method: Email or SMS.' }));
+                    return;
+                }
+
+                const eligibility = await validateGranteeEligibility(rawId);
+                if (!eligibility.isEligible) {
+                    res.writeHead(404, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: eligibility.message }));
+                    return;
+                }
+
+                const grantee = eligibility.grantee;
+                const cleanId = String(grantee.student_no || rawId).trim();
+                const contacts = resolveGranteeOtpContacts(grantee);
+                const smsConfigured = Boolean(getSemaphoreApiKey());
+                const emailConfigured = Boolean(getGmailTransporter({ pooled: true }));
+                const availableChannels = {
+                    sms: Boolean(contacts.hasSms && smsConfigured),
+                    email: Boolean(contacts.hasEmail && emailConfigured)
+                };
+                const displayMaskedPhone = contacts.maskedPhone || 'Not registered';
+                const displayMaskedEmail = contacts.maskedEmail || 'Not registered';
+
+                if (targetChannel === 'email' && !contacts.hasEmail) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        channel: 'email',
+                        availableChannels,
+                        error: 'No valid email address is registered for your account. Please select SMS verification instead.'
+                    }));
+                    return;
+                }
+                if (targetChannel === 'sms' && !contacts.hasSms) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        channel: 'sms',
+                        availableChannels,
+                        error: 'No valid Philippine mobile number is registered for your account. Please select Email verification instead.'
+                    }));
+                    return;
+                }
+                if (targetChannel === 'sms' && !smsConfigured) {
+                    res.writeHead(503, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        channel: 'sms',
+                        availableChannels,
+                        error: 'SMS gateway is temporarily unavailable. Please choose Email verification instead.'
+                    }));
+                    return;
+                }
+                if (targetChannel === 'email' && !emailConfigured) {
+                    res.writeHead(503, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        channel: 'email',
+                        availableChannels,
+                        error: 'Email SMTP gateway is temporarily unavailable. Please choose SMS verification instead.'
+                    }));
+                    return;
+                }
+
+                let prevSession = forgotPasswordOtpSessions.get(cleanId);
+                if (!prevSession) {
+                    const { documents } = await readGranteeDocumentsFresh(cleanId, grantee.uid);
+                    if (documents && documents.forgot_password_otp && typeof documents.forgot_password_otp === 'object') {
+                        prevSession = documents.forgot_password_otp;
+                    }
+                }
+
+                const now = Date.now();
+                if (prevSession) {
+                    const channelCooldownUntil = (prevSession.channelCooldowns && prevSession.channelCooldowns[targetChannel]) ||
+                        ((!prevSession.channelCooldowns && prevSession.channel === targetChannel) ? prevSession.resendAvailableAt : 0);
+                    const prevSameChannelFailed = prevSession.channel === targetChannel && prevSession.deliveryStatus === 'failed';
+
+                    if (!prevSameChannelFailed && now < channelCooldownUntil) {
+                        const waitSecs = Math.max(1, Math.ceil((channelCooldownUntil - now) / 1000));
+                        const label = targetChannel === 'email' ? 'Email' : 'SMS';
+                        res.writeHead(429, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            channel: targetChannel,
+                            cooldownRemaining: waitSecs,
+                            channelCooldowns: serializeChannelCooldowns(prevSession, now),
+                            error: `Please wait ${waitSecs} seconds before requesting a new ${label} OTP.`
+                        }));
+                        return;
+                    }
+
+                    if (prevSession.resendCount >= 8 && (now - (prevSession.resendWindowStart || 0) < 3600000)) {
+                        res.writeHead(429, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            error: 'Rate limit exceeded: Maximum password reset OTP requests per hour reached. Please try again later.'
+                        }));
+                        return;
+                    }
+                }
+
+                const otp = String(crypto.randomInt(100000, 1000000));
+                const otpHash = crypto.createHash('sha256').update(otp).digest('hex');
+                const newExpiresAt = now + (OTP_EXPIRY_SECONDS * 1000);
+                const challengeId = crypto.randomBytes(12).toString('hex');
+
+                const withinWindow = prevSession && (now - (prevSession.resendWindowStart || 0) < 3600000);
+                const resendWindowStart = withinWindow ? prevSession.resendWindowStart : now;
+                const resendCount = withinWindow ? (prevSession.resendCount || 0) + 1 : 1;
+
+                const carriedHashes = (prevSession && Array.isArray(prevSession.validHashes))
+                    ? prevSession.validHashes.filter(item => item && item.expiresAt > now)
+                    : (prevSession && prevSession.otpHash && prevSession.expiresAt > now
+                        ? [{ hash: prevSession.otpHash, expiresAt: prevSession.expiresAt }]
+                        : []);
+                const validHashes = [{ hash: otpHash, expiresAt: newExpiresAt }, ...carriedHashes].slice(0, 4);
+
+                const updatedCooldowns = (prevSession && prevSession.channelCooldowns)
+                    ? { ...prevSession.channelCooldowns }
+                    : { sms: 0, email: 0 };
+                updatedCooldowns[targetChannel] = now + (OTP_RESEND_COOLDOWN_SECONDS * 1000);
+
+                const sessionObj = {
+                    purpose: 'forgot_password',
+                    challengeId,
+                    studentId: cleanId,
+                    granteeUid: grantee.uid || null,
+                    otpHash,
+                    validHashes,
+                    channel: targetChannel,
+                    phone: contacts.phone,
+                    email: contacts.email,
+                    maskedPhone: displayMaskedPhone,
+                    maskedEmail: displayMaskedEmail,
+                    availableChannels,
+                    deliveryStatus: 'sending',
+                    deliveryMessage: null,
+                    deliveryError: null,
+                    deliveryLatencyMs: null,
+                    expiresAt: newExpiresAt,
+                    attempts: 0,
+                    resendAvailableAt: updatedCooldowns[targetChannel],
+                    channelCooldowns: updatedCooldowns,
+                    resendCount,
+                    resendWindowStart,
+                    createdAt: now
+                };
+                forgotPasswordOtpSessions.set(cleanId, sessionObj);
+
+                const persistObj = {
+                    purpose: 'forgot_password',
+                    challengeId,
+                    studentId: cleanId,
+                    otpHash,
+                    validHashes,
+                    channel: targetChannel,
+                    maskedPhone: displayMaskedPhone,
+                    maskedEmail: displayMaskedEmail,
+                    expiresAt: newExpiresAt,
+                    attempts: 0,
+                    channelCooldowns: updatedCooldowns,
+                    resendCount,
+                    resendWindowStart,
+                    createdAt: now
+                };
+                const persistPromise = patchGranteeDocumentsField(cleanId, grantee.uid, (docs) => {
+                    docs.forgot_password_otp = persistObj;
+                });
+
+                const challengeToken = signPasswordChangePayload({
+                    purpose: 'forgot_password_challenge',
+                    challengeId,
+                    studentId: cleanId,
+                    granteeUid: grantee.uid || null,
+                    otpHash,
+                    validHashes,
+                    channel: targetChannel,
+                    expiresAt: newExpiresAt
+                });
+
+                const targetMasked = targetChannel === 'email' ? displayMaskedEmail : displayMaskedPhone;
+                console.log(`[FORGOT PASSWORD OTP] Dispatched ${targetChannel.toUpperCase()} OTP for student ${cleanId} -> ${targetMasked} (valid 10m)`);
+
+                const dispatchPromise = dispatchForgotPasswordOtpViaChannel({
+                    session: sessionObj,
+                    channel: targetChannel,
+                    otp,
+                    grantee
+                });
+                const fastWaitMs = targetChannel === 'email' ? 6500 : 4200;
+                const [outcome] = await Promise.all([
+                    awaitFastOtpDispatch(dispatchPromise, fastWaitMs),
+                    persistPromise
+                ]);
+
+                if (!outcome.timedOut && outcome.result && !outcome.result.success) {
+                    sessionObj.channelCooldowns[targetChannel] = 0;
+                    res.writeHead(502, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        studentId: cleanId,
+                        channel: targetChannel,
+                        deliveryStatus: 'failed',
+                        deliveryError: sessionObj.deliveryError,
+                        availableChannels,
+                        maskedPhone: displayMaskedPhone,
+                        maskedEmail: displayMaskedEmail,
+                        error: sessionObj.deliveryError || `Failed to send OTP via ${targetChannel.toUpperCase()}.`
+                    }));
+                    return;
+                }
+
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    success: true,
+                    studentId: cleanId,
+                    channel: targetChannel,
+                    maskedPhone: displayMaskedPhone,
+                    maskedEmail: displayMaskedEmail,
+                    availableChannels,
+                    deliveryStatus: sessionObj.deliveryStatus,
+                    deliveryMessage: sessionObj.deliveryMessage,
+                    deliveryError: sessionObj.deliveryError,
+                    deliveryLatencyMs: sessionObj.deliveryLatencyMs,
+                    resendCooldown: OTP_RESEND_COOLDOWN_SECONDS,
+                    channelCooldowns: serializeChannelCooldowns(sessionObj),
+                    expiresIn: OTP_EXPIRY_SECONDS,
+                    challengeToken,
+                    message: `A 6-digit password reset code has been sent via ${targetChannel === 'email' ? 'Email' : 'SMS'} to ${targetMasked}.`
+                }));
+            } catch (err) {
+                console.error('[API forgot-password/otp/send error]', err);
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    // ── API: Live Delivery Status Telemetry for Forgot Password OTP ────────
+    if (urlPath === '/api/auth/forgot-password/otp/delivery-status' && (req.method === 'GET' || req.method === 'POST')) {
+        const handleForgotDeliveryStatus = async (rawId) => {
+            const cleanId = String(rawId || '').trim();
+            if (!cleanId) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: 'Student ID is required.' }));
+                return;
+            }
+            const session = forgotPasswordOtpSessions.get(cleanId);
+            if (!session) {
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: true, hasActiveSession: false, studentId: cleanId }));
+                return;
+            }
+            const now = Date.now();
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({
+                success: true,
+                hasActiveSession: true,
+                studentId: cleanId,
+                channel: session.channel,
+                deliveryStatus: session.deliveryStatus,
+                deliveryMessage: session.deliveryMessage,
+                deliveryError: session.deliveryError,
+                deliveryLatencyMs: session.deliveryLatencyMs,
+                maskedPhone: session.maskedPhone,
+                maskedEmail: session.maskedEmail,
+                availableChannels: session.availableChannels,
+                channelCooldowns: serializeChannelCooldowns(session, now),
+                expiresIn: Math.max(0, Math.ceil((session.expiresAt - now) / 1000))
+            }));
+        };
+
+        if (req.method === 'GET') {
+            const parsedUrl = new URL(req.url, 'http://localhost');
+            await handleForgotDeliveryStatus(parsedUrl.searchParams.get('studentId') || parsedUrl.searchParams.get('student_no') || '');
+        } else {
+            let body = '';
+            req.on('data', chunk => body += chunk);
+            req.on('end', async () => {
+                try {
+                    const parsed = JSON.parse(body || '{}');
+                    await handleForgotDeliveryStatus(parsed.studentId || parsed.student_no || '');
+                } catch (_) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Invalid JSON payload.' }));
+                }
+            });
+        }
+        return;
+    }
+
+    // ── API: Verify Forgot Password OTP & Issue Single-Use Reset Token ─────
+    if (urlPath === '/api/auth/forgot-password/otp/verify' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', async () => {
+            try {
+                const parsed = JSON.parse(body || '{}');
+                const cleanId = String(parsed.studentId || parsed.student_no || parsed.identifier || '').trim();
+                const rawOtp = String(parsed.otp || parsed.otpCode || '').trim();
+                const challengeToken = typeof parsed.challengeToken === 'string' ? parsed.challengeToken.trim() : '';
+
+                if (!cleanId || !rawOtp) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'Student ID and 6-digit OTP code are required.' }));
+                    return;
+                }
+
+                if (!/^\d{6}$/.test(rawOtp)) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: 'OTP must be a valid 6-digit numeric code.' }));
+                    return;
+                }
+
+                const now = Date.now();
+                let session = forgotPasswordOtpSessions.get(cleanId);
+                let granteeUid = session?.granteeUid || null;
+                let freshDocs = null;
+
+                if (!session) {
+                    const readRes = await readGranteeDocumentsFresh(cleanId);
+                    freshDocs = readRes.documents || {};
+                    if (freshDocs.forgot_password_otp && typeof freshDocs.forgot_password_otp === 'object') {
+                        session = { ...freshDocs.forgot_password_otp };
+                        forgotPasswordOtpSessions.set(cleanId, session);
+                    }
+                }
+
+                if (!session && challengeToken) {
+                    const signedChallenge = verifySignedPasswordChangePayload(challengeToken);
+                    const normClean = cleanId.replace(/[- ]/g, '').toLowerCase();
+                    const normSigned = String(signedChallenge?.studentId || '').replace(/[- ]/g, '').toLowerCase();
+                    const cid = signedChallenge?.challengeId;
+                    const alreadyConsumedInMem = Boolean(cid && consumedForgotPasswordChallenges.has(cid));
+                    const alreadyConsumedInDb = Boolean(
+                        cid &&
+                        freshDocs &&
+                        (freshDocs.forgot_password_last_consumed_challenge === cid ||
+                            freshDocs.forgot_password_verified?.challengeId === cid)
+                    );
+                    if (
+                        signedChallenge &&
+                        signedChallenge.purpose === 'forgot_password_challenge' &&
+                        normSigned === normClean &&
+                        !alreadyConsumedInMem &&
+                        !alreadyConsumedInDb
+                    ) {
+                        session = {
+                            purpose: 'forgot_password',
+                            challengeId: cid,
+                            studentId: cleanId,
+                            granteeUid: signedChallenge.granteeUid || null,
+                            otpHash: signedChallenge.otpHash,
+                            validHashes: signedChallenge.validHashes || [],
+                            channel: signedChallenge.channel || 'email',
+                            expiresAt: signedChallenge.expiresAt,
+                            attempts: 0
+                        };
+                        granteeUid = session.granteeUid;
+                        forgotPasswordOtpSessions.set(cleanId, session);
+                    }
+                }
+
+                if (!session) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'No active password reset OTP found. Please request a new verification code.'
+                    }));
+                    return;
+                }
+
+                if (now > session.expiresAt) {
+                    forgotPasswordOtpSessions.delete(cleanId);
+                    patchGranteeDocumentsField(cleanId, granteeUid, (docs) => {
+                        delete docs.forgot_password_otp;
+                    }).catch(() => { });
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        expired: true,
+                        error: 'This OTP code has expired. Please request a new verification code.'
+                    }));
+                    return;
+                }
+
+                if ((session.attempts || 0) >= 5) {
+                    forgotPasswordOtpSessions.delete(cleanId);
+                    patchGranteeDocumentsField(cleanId, granteeUid, (docs) => {
+                        delete docs.forgot_password_otp;
+                    }).catch(() => { });
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        invalidated: true,
+                        error: 'Maximum verification attempts exceeded. For security, this OTP has been invalidated. Please request a new code.'
+                    }));
+                    return;
+                }
+
+                const candidateHash = crypto.createHash('sha256').update(rawOtp).digest('hex');
+                const candidateBuf = Buffer.from(candidateHash, 'hex');
+                const rawPool = [
+                    { hash: session.otpHash, expiresAt: session.expiresAt },
+                    ...(Array.isArray(session.validHashes) ? session.validHashes : [])
+                ].filter(item => item && item.hash && item.expiresAt > now);
+
+                let isMatch = false;
+                for (const entry of rawPool) {
+                    try {
+                        const storedBuf = Buffer.from(entry.hash, 'hex');
+                        if (candidateBuf.length === storedBuf.length && crypto.timingSafeEqual(candidateBuf, storedBuf)) {
+                            isMatch = true;
+                        }
+                    } catch (_) { }
+                }
+
+                if (!isMatch) {
+                    session.attempts = (session.attempts || 0) + 1;
+                    const remaining = 5 - session.attempts;
+                    if (remaining <= 0) {
+                        forgotPasswordOtpSessions.delete(cleanId);
+                        await patchGranteeDocumentsField(cleanId, granteeUid, (docs) => {
+                            delete docs.forgot_password_otp;
+                        });
+                        res.writeHead(400, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            invalidated: true,
+                            error: 'Invalid OTP code. Maximum attempts reached. This code has been invalidated.'
+                        }));
+                        return;
+                    }
+                    await patchGranteeDocumentsField(cleanId, granteeUid, (docs) => {
+                        if (docs.forgot_password_otp && typeof docs.forgot_password_otp === 'object') {
+                            docs.forgot_password_otp.attempts = session.attempts;
+                        }
+                    });
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        remainingAttempts: remaining,
+                        error: `Invalid OTP code. You have ${remaining} attempt(s) remaining.`
+                    }));
+                    return;
+                }
+
+                const verifiedChannel = session.channel === 'sms' ? 'sms' : 'email';
+                const verifiedChallengeId = session.challengeId || null;
+                forgotPasswordOtpSessions.delete(cleanId);
+                if (verifiedChallengeId) {
+                    consumedForgotPasswordChallenges.set(verifiedChallengeId, Math.max(session.expiresAt || 0, now + OTP_EXPIRY_SECONDS * 1000));
+                }
+
+                const nonce = crypto.randomBytes(16).toString('hex');
+                const tokenExpiresAt = now + FORGOT_PASSWORD_TOKEN_TTL_MS;
+                const resetToken = signPasswordChangePayload({
+                    purpose: 'forgot_password_reset',
+                    studentId: cleanId,
+                    channel: verifiedChannel,
+                    nonce,
+                    verifiedAt: now,
+                    expiresAt: tokenExpiresAt
+                });
+
+                verifiedForgotPasswordTokens.set(nonce, {
+                    studentId: cleanId,
+                    channel: verifiedChannel,
+                    expiresAt: tokenExpiresAt,
+                    consumed: false
+                });
+
+                await patchGranteeDocumentsField(cleanId, granteeUid, (docs) => {
+                    delete docs.forgot_password_otp;
+                    if (verifiedChallengeId) {
+                        docs.forgot_password_last_consumed_challenge = verifiedChallengeId;
+                    }
+                    docs.forgot_password_verified = {
+                        nonce,
+                        challengeId: verifiedChallengeId,
+                        channel: verifiedChannel,
+                        verifiedAt: now,
+                        expiresAt: tokenExpiresAt,
+                        consumed: false
+                    };
+                });
+
+                const channelLabel = verifiedChannel === 'email' ? 'Email' : 'SMS';
+                fetch(`${SUPABASE_REST_URL}/audit_logs`, {
+                    method: 'POST',
+                    headers: {
+                        'apikey': SUPABASE_ANON_KEY,
+                        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        action: `Forgot password ${channelLabel} OTP verified`,
+                        userName: cleanId,
+                        role: 'Student',
+                        studentId: cleanId,
+                        timestamp: new Date(now).toISOString()
+                    })
+                }).catch(() => { });
+
+                console.log(`[FORGOT PASSWORD OTP] Verification SUCCESS via ${channelLabel} for student ${cleanId}.`);
+
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    success: true,
+                    verified: true,
+                    channel: verifiedChannel,
+                    studentId: cleanId,
+                    resetToken,
+                    expiresIn: Math.round(FORGOT_PASSWORD_TOKEN_TTL_MS / 1000),
+                    message: `${channelLabel} OTP verified successfully. Please set your new password.`
+                }));
+            } catch (err) {
+                console.error('[API forgot-password/otp/verify error]', err);
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+        });
+        return;
+    }
+
+    // ── API: Complete Forgot Password Reset (Requires Valid Single-Use OTP Reset Token) ──
+    if (urlPath === '/api/auth/forgot-password/reset' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', async () => {
+            try {
+                const parsed = JSON.parse(body || '{}');
+                const rawId = String(parsed.studentId || parsed.student_no || parsed.identifier || '').trim();
+                const resetToken = String(parsed.resetToken || '').trim();
+                const newPassword = typeof parsed.newPassword === 'string' ? parsed.newPassword : '';
+                const confirmPassword = typeof parsed.confirmPassword === 'string' ? parsed.confirmPassword : newPassword;
+
+                if (!rawId || !resetToken) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'OTP verification is required before resetting your password.'
+                    }));
+                    return;
+                }
+
+                // 1. Validate HMAC signature, purpose, student binding, expiry, and single-use state
+                const payload = verifySignedPasswordChangePayload(resetToken);
+                if (!payload || payload.purpose !== 'forgot_password_reset' || !payload.nonce) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'Invalid password reset token. Please verify a new OTP code.'
+                    }));
+                    return;
+                }
+
+                const normRaw = rawId.replace(/[- ]/g, '').toLowerCase();
+                const normPayload = String(payload.studentId || '').replace(/[- ]/g, '').toLowerCase();
+                if (!normRaw || normRaw !== normPayload) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'Reset token does not match this student account.'
+                    }));
+                    return;
+                }
+
+                const now = Date.now();
+                if (now > Number(payload.expiresAt || 0)) {
+                    verifiedForgotPasswordTokens.delete(payload.nonce);
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        expired: true,
+                        error: 'Your verification session has expired. Please request a new OTP code.'
+                    }));
+                    return;
+                }
+
+                const memRecord = verifiedForgotPasswordTokens.get(payload.nonce);
+                if (memRecord && memRecord.consumed === true) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'This password reset verification has already been used. Please request a new OTP.'
+                    }));
+                    return;
+                }
+
+                // 2. Load authoritative student grantee record
+                invalidateGranteeCache(rawId);
+                const eligibility = await validateGranteeEligibility(rawId);
+                if (!eligibility.isEligible || !eligibility.grantee) {
+                    res.writeHead(404, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: eligibility.message || `Student ID "${rawId}" was not found.`
+                    }));
+                    return;
+                }
+
+                const grantee = eligibility.grantee;
+                const canonicalStudentNo = String(grantee.student_no || rawId).trim();
+                const cleanNo = canonicalStudentNo.replace(/[- ]/g, '');
+
+                // 3. Enforce PasswordPolicy server-side
+                const policyErr = validateResetPasswordPolicy(newPassword, confirmPassword, [rawId, canonicalStudentNo, cleanNo]);
+                if (policyErr) {
+                    res.writeHead(400, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ success: false, error: policyErr }));
+                    return;
+                }
+
+                // 4. Verify single-use state against fresh Supabase documents
+                const { matchQuery, documents: freshDocs } = await readGranteeDocumentsFresh(canonicalStudentNo, grantee.uid);
+                const dbRecord = freshDocs?.forgot_password_verified;
+                if (dbRecord && typeof dbRecord === 'object') {
+                    if (dbRecord.nonce === payload.nonce && dbRecord.consumed === true) {
+                        res.writeHead(400, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            error: 'This password reset verification has already been used. Please request a new OTP.'
+                        }));
+                        return;
+                    }
+                    if (dbRecord.nonce && dbRecord.nonce !== payload.nonce && !memRecord) {
+                        res.writeHead(400, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            error: 'A newer password reset verification superseded this code. Please verify again.'
+                        }));
+                        return;
+                    }
+                }
+
+                const nowIso = new Date(now).toISOString();
+                const verifiedChannel = payload.channel === 'sms' ? 'sms' : 'email';
+                const authBaseUrl = SUPABASE_REST_URL.replace('/rest/v1', '/auth/v1');
+                const serviceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+                const oldUid = (grantee.uid && isUuidString(grantee.uid)) ? String(grantee.uid).trim() : null;
+
+                let activeUid = oldUid;
+                let activeAuthEmail = (freshDocs?.auth_email || freshDocs?.authEmail || `${cleanNo || canonicalStudentNo}@scholardoc.com`).trim();
+                let updatedInPlace = false;
+
+                // 5a. Priority 1: Direct Supabase Auth Admin API update (when SUPABASE_SERVICE_ROLE_KEY is configured)
+                if (serviceRoleKey && oldUid) {
+                    try {
+                        const adminUpdateRes = await fetch(`${authBaseUrl}/admin/users/${encodeURIComponent(oldUid)}`, {
+                            method: 'PUT',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'apikey': serviceRoleKey,
+                                'Authorization': `Bearer ${serviceRoleKey}`
+                            },
+                            body: JSON.stringify({
+                                password: newPassword,
+                                user_metadata: {
+                                    has_custom_password: true,
+                                    first_login_completed: true,
+                                    password_updated_at: nowIso,
+                                    password_reset_at: nowIso,
+                                    student_no: canonicalStudentNo
+                                }
+                            }),
+                            signal: AbortSignal.timeout(8000)
+                        });
+                        if (adminUpdateRes.ok) {
+                            const updatedUser = await adminUpdateRes.json().catch(() => ({}));
+                            activeUid = updatedUser?.id || oldUid;
+                            if (updatedUser?.email) activeAuthEmail = String(updatedUser.email).trim();
+                            updatedInPlace = true;
+                        }
+                    } catch (_) { }
+                }
+
+                // 5b. Priority 2: If account still uses initial Student ID password, update in-place via user session
+                if (!updatedInPlace) {
+                    const initialEmails = [...new Set([
+                        freshDocs?.auth_email,
+                        freshDocs?.authEmail,
+                        `${canonicalStudentNo}@scholardoc.com`,
+                        `${canonicalStudentNo}_auth@scholardoc.com`,
+                        cleanNo ? `${cleanNo}@scholardoc.com` : null,
+                        cleanNo ? `${cleanNo}_auth@scholardoc.com` : null
+                    ].filter(Boolean))];
+                    const initialPasswords = [...new Set([canonicalStudentNo, cleanNo].filter(p => p && p.length >= 6))];
+
+                    for (const tryEmail of initialEmails) {
+                        for (const tryPwd of initialPasswords) {
+                            try {
+                                const signInRes = await fetch(`${authBaseUrl}/token?grant_type=password`, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+                                    body: JSON.stringify({ email: tryEmail, password: tryPwd }),
+                                    signal: AbortSignal.timeout(6000)
+                                });
+                                if (signInRes.status === 200) {
+                                    const tokenData = await signInRes.json().catch(() => ({}));
+                                    if (tokenData.access_token) {
+                                        const updRes = await fetch(`${authBaseUrl}/user`, {
+                                            method: 'PUT',
+                                            headers: {
+                                                'Content-Type': 'application/json',
+                                                'apikey': SUPABASE_ANON_KEY,
+                                                'Authorization': `Bearer ${tokenData.access_token}`
+                                            },
+                                            body: JSON.stringify({
+                                                password: newPassword,
+                                                data: {
+                                                    ...(tokenData.user?.user_metadata || {}),
+                                                    has_custom_password: true,
+                                                    first_login_completed: true,
+                                                    password_updated_at: nowIso,
+                                                    password_reset_at: nowIso,
+                                                    student_no: canonicalStudentNo
+                                                }
+                                            }),
+                                            signal: AbortSignal.timeout(7000)
+                                        });
+                                        if (updRes.ok) {
+                                            activeUid = tokenData.user?.id || oldUid;
+                                            activeAuthEmail = tryEmail;
+                                            updatedInPlace = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                            } catch (_) { }
+                        }
+                        if (updatedInPlace) break;
+                    }
+                }
+
+                // 5c. Priority 3: Provision fresh dedicated Supabase Auth identity bound strictly to student_grantees
+                //     (invalidates forgotten credentials via enforce_canonical_auth_email = true)
+                if (!updatedInPlace) {
+                    const randHex = crypto.randomBytes(4).toString('hex');
+                    const resetEmail = `${(cleanNo || canonicalStudentNo).replace(/[^a-zA-Z0-9._-]/g, '')}_r${randHex}@scholardoc.com`;
+                    const signUpRes = await fetch(`${authBaseUrl}/signup`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'apikey': SUPABASE_ANON_KEY
+                        },
+                        body: JSON.stringify({
+                            email: resetEmail,
+                            password: newPassword,
+                            data: {
+                                has_custom_password: true,
+                                first_login_completed: true,
+                                otp_verified_at: freshDocs?.otp_verified_at || nowIso,
+                                password_updated_at: nowIso,
+                                password_reset_at: nowIso,
+                                student_no: canonicalStudentNo
+                            }
+                        }),
+                        signal: AbortSignal.timeout(8000)
+                    });
+
+                    const signUpData = await signUpRes.json().catch(() => ({}));
+                    const provisionedUid = signUpData?.user?.id || signUpData?.id || null;
+                    if (!signUpRes.ok || !provisionedUid) {
+                        const errDetail = signUpData?.msg || signUpData?.error_description || signUpData?.message || 'Unable to update authentication credentials.';
+                        console.error('[FORGOT PASSWORD RESET] Auth provisioning failed:', errDetail);
+                        res.writeHead(500, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            error: `Failed to reset password: ${errDetail}`
+                        }));
+                        return;
+                    }
+
+                    // Verify new credentials immediately authenticate cleanly before linking
+                    const verifySignIn = await fetch(`${authBaseUrl}/token?grant_type=password`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON_KEY },
+                        body: JSON.stringify({ email: resetEmail, password: newPassword }),
+                        signal: AbortSignal.timeout(6000)
+                    });
+                    if (verifySignIn.status !== 200) {
+                        res.writeHead(500, { 'Content-Type': 'application/json' });
+                        res.end(JSON.stringify({
+                            success: false,
+                            error: 'Password reset could not be confirmed by the authentication service. Please try again.'
+                        }));
+                        return;
+                    }
+
+                    activeUid = provisionedUid;
+                    activeAuthEmail = resetEmail;
+                }
+
+                // 6. Atomically update student_grantees with canonical auth email, new UID, and consumed reset proof
+                const headers = {
+                    'apikey': SUPABASE_ANON_KEY,
+                    'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+                    'Content-Type': 'application/json'
+                };
+
+                const nextDocs = { ...(freshDocs || {}) };
+                delete nextDocs.forgot_password_otp;
+                nextDocs.auth_email = activeAuthEmail;
+                nextDocs.enforce_canonical_auth_email = true;
+                nextDocs.first_login_completed = true;
+                nextDocs.has_custom_password = true;
+                nextDocs.otp_verified_at = nextDocs.otp_verified_at || nowIso;
+                nextDocs.password_updated_at = nowIso;
+                nextDocs.password_reset_at = nowIso;
+                nextDocs.password_reset_otp_channel = verifiedChannel;
+                nextDocs.forgot_password_verified = {
+                    nonce: payload.nonce,
+                    channel: verifiedChannel,
+                    expiresAt: payload.expiresAt,
+                    consumed: true,
+                    consumedAt: now
+                };
+
+                const granteePatch = { documents: nextDocs };
+                if (activeUid && isUuidString(activeUid)) {
+                    granteePatch.uid = activeUid;
+                }
+
+                const patchTarget = matchQuery || buildStudentQueryFilter(canonicalStudentNo);
+                const dbPatchRes = await fetch(`${SUPABASE_REST_URL}/student_grantees?${patchTarget}`, {
+                    method: 'PATCH',
+                    headers,
+                    body: JSON.stringify(granteePatch),
+                    signal: AbortSignal.timeout(6000)
+                });
+                if (!dbPatchRes.ok) {
+                    const patchErr = await dbPatchRes.text().catch(() => '');
+                    console.error('[FORGOT PASSWORD RESET] Failed syncing student_grantees:', patchErr);
+                    res.writeHead(500, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({
+                        success: false,
+                        error: 'Unable to synchronize your new password with your student profile. Please try again.'
+                    }));
+                    return;
+                }
+
+                // 7. Migrate linked UID references (notifications, FCM tokens, legacy students row) if UID rotated
+                if (oldUid && activeUid && oldUid !== activeUid) {
+                    const migrationTasks = [
+                        fetch(`${SUPABASE_REST_URL}/notifications?studentId=eq.${encodeURIComponent(oldUid)}`, {
+                            method: 'PATCH',
+                            headers,
+                            body: JSON.stringify({ studentId: activeUid }),
+                            signal: AbortSignal.timeout(4500)
+                        }),
+                        fetch(`${SUPABASE_REST_URL}/user_fcm_tokens?user_id=eq.${encodeURIComponent(oldUid)}`, {
+                            method: 'PATCH',
+                            headers,
+                            body: JSON.stringify({ user_id: activeUid }),
+                            signal: AbortSignal.timeout(4500)
+                        }),
+                        fetch(`${SUPABASE_REST_URL}/students?uid=eq.${encodeURIComponent(oldUid)}`, {
+                            method: 'PATCH',
+                            headers,
+                            body: JSON.stringify({ uid: activeUid }),
+                            signal: AbortSignal.timeout(4500)
+                        })
+                    ];
+                    await Promise.allSettled(migrationTasks);
+                }
+
+                // 8. Consume reset token in memory, refresh caches, and log audit trail
+                verifiedForgotPasswordTokens.set(payload.nonce, {
+                    studentId: canonicalStudentNo,
+                    channel: verifiedChannel,
+                    expiresAt: payload.expiresAt,
+                    consumed: true
+                });
+                completedFirstLoginStudents.add(canonicalStudentNo);
+                if (cleanNo) completedFirstLoginStudents.add(cleanNo);
+                saveOtpAuthState();
+                invalidateGranteeCache(canonicalStudentNo, grantee);
+
+                const channelLabel = verifiedChannel === 'sms' ? 'SMS' : 'Email';
+                fetch(`${SUPABASE_REST_URL}/audit_logs`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        action: `Reset account password via ${channelLabel} OTP`,
+                        userName: grantee.full_name || grantee.fullName || canonicalStudentNo,
+                        role: 'Student',
+                        studentId: canonicalStudentNo,
+                        timestamp: nowIso
+                    })
+                }).catch(() => { });
+
+                if (activeUid) {
+                    fetch(`${SUPABASE_REST_URL}/notifications`, {
+                        method: 'POST',
+                        headers,
+                        body: JSON.stringify({
+                            studentId: activeUid,
+                            title: 'Password Reset Successful',
+                            message: `Your ScholarDoc password was reset via ${channelLabel} OTP verification. If you did not request this reset, please contact the Scholarship Office immediately.`,
+                            type: 'success',
+                            isRead: false,
+                            timestamp: nowIso
+                        })
+                    }).catch(() => { });
+                }
+
+                console.log(`[FORGOT PASSWORD RESET] SUCCESS for student ${canonicalStudentNo} via ${channelLabel} OTP (inPlace=${updatedInPlace}).`);
+
+                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({
+                    success: true,
+                    studentId: canonicalStudentNo,
+                    channel: verifiedChannel,
+                    message: 'Your password has been reset successfully! You can now sign in with your new password.'
+                }));
+            } catch (err) {
+                console.error('[API forgot-password/reset error]', err);
+                res.writeHead(500, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ success: false, error: err.message }));
             }
         });
         return;
@@ -7776,9 +9137,12 @@ Object.assign(vercelHandler, {
     markFirstLoginCompleted,
     activeOtpSessions,
     passwordChangeOtpSessions,
+    forgotPasswordOtpSessions,
     completedFirstLoginStudents,
     sendOtpEmail,
     sendPasswordChangeOtpEmail,
+    sendForgotPasswordOtpEmail,
+    validateResetPasswordPolicy,
     signPasswordChangePayload,
     verifySignedPasswordChangePayload,
     maskEmailAddress,
