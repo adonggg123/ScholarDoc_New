@@ -6,17 +6,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ScholarDoc — Student Portal</title>
     <meta name="description"
-        content="ScholarDoc Student Dashboard — Manage your scholarship documents, track submissions, and stay updated.">
+        content="ScholarDoc Student Portal — Manage your scholarship documents, verify submissions, track approval status, and secure your account.">
     <link rel="icon" type="image/png" href="favicon.png">
-    <!-- Google Fonts -->
+    <!-- Google Fonts (matches Admin Interface) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@500;600;700;800;900&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Poppins:wght@500;600;700;800;900&display=swap"
         rel="stylesheet">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
-    <link rel="stylesheet" href="css/student.css?v=4">
+    <link rel="stylesheet" href="css/student.css?v=5">
 </head>
 
 <body>
@@ -26,12 +26,12 @@
         }
     </script>
 
-    <!-- Sidebar Overlay (mobile menu backdrop) -->
+    <!-- Mobile Sidebar Overlay -->
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
 
-    <!-- Mobile Drawer Navigation -->
+    <!-- Persistent Left Dark Sidebar (Admin Interface Style) -->
     <aside class="sidebar" id="sidebar">
-        <div class="sidebar-header">
+        <div class="sidebar-header" id="sidebar-brand-home" role="button" tabindex="0" title="Go to Home">
             <img src="app_logo3.png" alt="ScholarDoc Logo" class="sidebar-logo">
             <div class="sidebar-brand">
                 <h2>ScholarDoc</h2>
@@ -40,156 +40,324 @@
         </div>
 
         <nav class="sidebar-nav">
-            <a href="#" class="nav-item active" data-view="home" id="nav-home-mobile">
-                <i data-lucide="home"></i> Home
-            </a>
+            <hr class="sidebar-hr">
 
-            <a href="#" class="nav-item" data-view="status" id="nav-status-mobile">
-                <i data-lucide="clipboard-check"></i> Status Tracking
-            </a>
-
-            <a href="#" class="nav-item" data-view="submit" id="nav-submit-mobile">
-                <i data-lucide="upload-cloud"></i> Submit Documents
-            </a>
-
-            <a href="#" class="nav-item" data-view="history" id="nav-history-mobile">
-                <i data-lucide="history"></i> Submission History
-            </a>
-
-            <a href="#" class="nav-item" data-view="directory" id="nav-directory-mobile">
-                <i data-lucide="users"></i> Scholar Directory
-            </a>
-
-            <hr class="nav-divider">
-
-            <a href="#" class="nav-item" data-view="notifications" id="nav-notifications-mobile">
-                <i data-lucide="bell"></i> Notifications
-                <span class="nav-badge hidden" id="nav-notif-badge-mobile">0</span>
-            </a>
-
-            <a href="#" class="nav-item" data-view="profile" id="nav-profile-mobile">
-                <i data-lucide="user"></i> My Profile
-            </a>
-
-            <hr class="nav-divider">
-
-            <a href="#" class="nav-item" id="nav-logout-mobile" style="color: var(--error);">
-                <i data-lucide="log-out"></i> Sign Out
-            </a>
-        </nav>
-
-        <div class="sidebar-footer">
-            <div class="theme-toggle-row" id="theme-toggle-mobile">
-                <div style="display: flex; align-items: center; gap: 8px;">
-                    <i data-lucide="moon"></i>
-                    <span>Dark Mode</span>
-                </div>
-                <div class="theme-switch"></div>
+            <div class="sidebar-menu-list">
+                <div class="sidebar-section-label">STUDENT PORTAL</div>
+                <a href="#" class="nav-item active" data-view="home" id="nav-home">
+                    <i data-lucide="home"></i>
+                    <span>Home</span>
+                </a>
+                <a href="#" class="nav-item" data-view="status" id="nav-status">
+                    <i data-lucide="clipboard-check"></i>
+                    <span>Verification Status</span>
+                </a>
+                <a href="#" class="nav-item" data-view="submit" id="nav-submit">
+                    <i data-lucide="upload-cloud"></i>
+                    <span>Submit Documents</span>
+                </a>
+                <a href="#" class="nav-item" data-view="history" id="nav-history">
+                    <i data-lucide="history"></i>
+                    <span>Submission History</span>
+                </a>
+                <a href="#" class="nav-item" data-view="directory" id="nav-directory">
+                    <i data-lucide="users"></i>
+                    <span>Scholar Directory</span>
+                </a>
+                <a href="#" class="nav-item" data-view="notifications" id="nav-notifications">
+                    <i data-lucide="bell"></i>
+                    <span>Notifications</span>
+                    <span class="nav-badge hidden" id="nav-notif-badge">0</span>
+                </a>
             </div>
-        </div>
+
+            <!-- Bottom Section (Account & Security) -->
+            <div class="sidebar-bottom-section">
+                <hr class="sidebar-hr" style="margin: 8px 0 10px 0;">
+                <div class="sidebar-section-label">ACCOUNT &amp; SECURITY</div>
+                <a href="#" class="nav-item" data-view="profile" id="nav-profile">
+                    <i data-lucide="user"></i>
+                    <span>My Profile</span>
+                </a>
+                <a href="#" class="nav-item" data-view="change_password" id="nav-change-password">
+                    <i data-lucide="key-round"></i>
+                    <span>Change Password</span>
+                </a>
+                <a href="#" class="nav-item" data-view="activity_log" id="nav-activity-log">
+                    <i data-lucide="shield-check"></i>
+                    <span>Account Activity</span>
+                </a>
+                <a href="#" class="nav-item nav-item-danger" id="sidebar-logout-btn">
+                    <i data-lucide="log-out"></i>
+                    <span>Sign Out</span>
+                </a>
+            </div>
+        </nav>
     </aside>
 
-    <!-- Top Navigation Header -->
-    <header class="app-header">
-        <div class="header-container">
-            <div class="header-brand-group">
-                <!-- Hamburger Menu for mobile/tablet drawer -->
-                <button class="mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Navigation">
+    <!-- Main Content Wrapper -->
+    <div class="main-wrapper">
+        <!-- Top App Bar (Admin Interface Style) -->
+        <header class="topbar">
+            <div class="topbar-left">
+                <button class="icon-btn mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle Navigation">
                     <i data-lucide="menu"></i>
                 </button>
 
-                <div class="app-logo-lockup" onclick="loadView('home')">
-                    <img src="app_logo3.png" alt="ScholarDoc Logo" class="app-logo">
-                    <div class="app-brand-text">
-                        <span class="brand-title">ScholarDoc</span>
-                        <span class="brand-subtitle">USTP Oroquieta City Campus</span>
+                <!-- Page Icon with Navy-to-Gold Gradient Badge -->
+                <div id="topbar-icon-badge" class="topbar-icon-badge">
+                    <span id="topbar-icon-wrap"><i data-lucide="home"></i></span>
+                </div>
+
+                <!-- Page Title + Live Sync Status -->
+                <div class="topbar-title-group">
+                    <h1 class="topbar-title" id="topbar-title">Home</h1>
+                    <div id="sync-status" class="topbar-sync-status">
+                        <div class="sync-spinner"></div>
+                        <span>Syncing...</span>
                     </div>
                 </div>
             </div>
 
-            <!-- Tab Navigation (Desktop) -->
-            <nav class="header-nav">
-                <a href="#" class="nav-item active" data-view="home" id="nav-home">
-                    <i data-lucide="home"></i> Home
-                </a>
-                <a href="#" class="nav-item" data-view="status" id="nav-status">
-                    <i data-lucide="clipboard-check"></i> Status Tracking
-                </a>
-                <a href="#" class="nav-item" data-view="submit" id="nav-submit">
-                    <i data-lucide="upload-cloud"></i> Submit Documents
-                </a>
-                <a href="#" class="nav-item" data-view="history" id="nav-history">
-                    <i data-lucide="history"></i> History
-                </a>
-                <a href="#" class="nav-item" data-view="directory" id="nav-directory">
-                    <i data-lucide="users"></i> Directory
-                </a>
-            </nav>
+            <div class="topbar-actions">
+                <!-- Active Academic Term Pill -->
+                <div class="topbar-term-pill" id="topbar-term-pill" title="Active Academic Period">
+                    <i data-lucide="calendar-days"></i>
+                    <span id="topbar-term-text">AY 2024-2025 • 1st Semester</span>
+                </div>
 
-            <div class="header-actions">
-                <!-- Notifications Button -->
-                <button class="notification-btn" id="notification-btn" title="Notifications">
-                    <i data-lucide="bell"></i>
-                    <span class="notification-count hidden" id="notification-count">0</span>
+                <!-- Sync Button -->
+                <button class="icon-btn" id="sync-btn" title="Sync with Database">
+                    <i data-lucide="refresh-cw"></i>
                 </button>
 
-                <!-- Dark Mode Toggle Button (Desktop) -->
-                <button class="theme-btn" id="theme-toggle" title="Toggle Theme">
-                    <i data-lucide="moon" id="theme-icon"></i>
+                <!-- Theme Toggle Button -->
+                <button class="icon-btn" id="theme-toggle-btn" title="Toggle Dark Mode">
+                    <span id="theme-icon-wrap"><i data-lucide="moon"></i></span>
                 </button>
 
-                <!-- Profile Avatar Dropdown -->
-                <div class="profile-pill-wrapper">
-                    <div class="profile-pill" id="profile-pill">
-                        <div class="profile-avatar" id="profile-avatar">
-                            <span id="profile-initial">S</span>
+                <!-- Notification Bell + Admin-Style Activity Center Dropdown -->
+                <div class="topbar-dropdown-wrapper" id="notification-dropdown-wrapper">
+                    <button class="icon-btn" id="notification-btn" title="Notifications & Activity">
+                        <i data-lucide="bell"></i>
+                    </button>
+                    <div id="bell-badge" class="bell-badge hidden">0</div>
+
+                    <div id="notification-dropdown" class="activity-dropdown hidden">
+                        <div class="activity-header">
+                            <div class="activity-header-title">
+                                <i data-lucide="bell" style="width: 15px; height: 15px; color: var(--primary-color);"></i>
+                                <span>Activity Center</span>
+                                <span class="activity-header-badge">
+                                    <span class="pulse-green"></span>
+                                    Live
+                                </span>
+                            </div>
+                            <div class="activity-header-actions">
+                                <button id="mark-all-read-btn" class="activity-action-btn" title="Mark all as read">
+                                    <i data-lucide="check-check" style="width: 13px; height: 13px;"></i> Mark All Read
+                                </button>
+                                <button id="refresh-notifs-btn" class="activity-action-btn" title="Refresh notifications">
+                                    <i data-lucide="refresh-cw" style="width: 12px; height: 12px;"></i>
+                                </button>
+                            </div>
                         </div>
-                        <span class="profile-name" id="profile-name">Student</span>
-                        <i data-lucide="chevron-down" class="profile-chevron"></i>
+
+                        <div class="activity-tabs-container">
+                            <button class="notif-tab active" data-category="all" id="tab-notif-all">
+                                All <span class="tab-count" id="count-all">0</span>
+                            </button>
+                            <button class="notif-tab" data-category="documents" id="tab-notif-documents">
+                                Documents <span class="tab-count" id="count-documents">0</span>
+                            </button>
+                            <button class="notif-tab" data-category="announcements" id="tab-notif-announcements">
+                                Notices <span class="tab-count" id="count-announcements">0</span>
+                            </button>
+                            <button class="notif-tab" data-category="account" id="tab-notif-account">
+                                Account <span class="tab-count" id="count-account">0</span>
+                            </button>
+                        </div>
+
+                        <div class="activity-toolbar">
+                            <label class="activity-unread-toggle">
+                                <input type="checkbox" id="filter-unread-only">
+                                <span>Show unread only</span>
+                            </label>
+                            <span id="activity-active-filter-label" style="font-size: 11px;">All Updates</span>
+                        </div>
+
+                        <div id="notification-items-container" class="activity-items-scroll">
+                            <div class="activity-empty-mini">Loading notifications...</div>
+                        </div>
+
+                        <div class="activity-footer">
+                            <a href="#" id="view-all-notifs-link" class="activity-footer-link">View All Notifications</a>
+                            <span id="activity-last-sync-time" style="font-size: 10px;">Synced</span>
+                        </div>
                     </div>
+                </div>
 
-                    <!-- Profile Dropdown Menu -->
-                    <div class="profile-dropdown hidden" id="profile-dropdown">
-                        <div class="dropdown-header">
-                            <span class="dropdown-greeting">Welcome back</span>
+                <!-- Vertical Divider -->
+                <div class="topbar-divider"></div>
+
+                <!-- Student Profile Pill + Dropdown -->
+                <div class="topbar-dropdown-wrapper" id="profile-dropdown-wrapper">
+                    <button id="profile-pill" class="profile-pill" type="button">
+                        <div class="profile-avatar-ring">
+                            <div class="profile-avatar-inner" id="profile-avatar">
+                                <span id="profile-initial">S</span>
+                            </div>
                         </div>
-                        <button class="dropdown-item" data-view="profile">
+                        <span id="profile-name" class="profile-pill-name">Student</span>
+                        <i data-lucide="chevron-down" style="width: 13px; height: 13px; color: var(--text-secondary);"></i>
+                    </button>
+
+                    <div id="profile-dropdown" class="profile-dropdown hidden">
+                        <div class="profile-dropdown-identity">
+                            <div class="profile-dropdown-kicker">Signed in as</div>
+                            <div id="profile-dropdown-fullname" class="profile-dropdown-fullname">Student Scholar</div>
+                            <div id="profile-dropdown-meta" class="profile-dropdown-meta">TES Scholar</div>
+                            <div id="profile-dropdown-email" class="profile-dropdown-email">—</div>
+                        </div>
+                        <hr class="profile-dropdown-hr">
+                        <button class="dropdown-item" data-view="profile" type="button">
                             <i data-lucide="user"></i> My Profile
                         </button>
-                        <button class="dropdown-item" data-view="notifications">
+                        <button class="dropdown-item" data-view="change_password" type="button">
+                            <i data-lucide="key-round"></i> Change Password
+                        </button>
+                        <button class="dropdown-item" data-view="activity_log" type="button">
+                            <i data-lucide="shield-check"></i> Account Activity
+                        </button>
+                        <button class="dropdown-item" data-view="notifications" type="button">
                             <i data-lucide="bell"></i> Notifications
-                            <span class="nav-badge hidden" id="nav-notif-badge">0</span>
                         </button>
-                        <button class="dropdown-item" id="dropdown-theme-toggle">
-                            <i data-lucide="moon"></i> Toggle Dark Mode
-                        </button>
-                        <hr class="dropdown-divider">
-                        <button class="dropdown-item danger" id="dropdown-logout-btn">
+                        <hr class="profile-dropdown-hr">
+                        <button id="dropdown-logout-btn" class="dropdown-item dropdown-item-danger" type="button">
                             <i data-lucide="log-out"></i> Sign Out
                         </button>
                     </div>
                 </div>
             </div>
-        </div>
-    </header>
-    <!-- Main Content Area -->
-    <main class="app-main" id="app-content-wrapper">
-        <div class="content-container" id="app-content">
-            <div class="spinner-container">
+        </header>
+
+        <!-- Dynamic Content Area -->
+        <main id="app-content">
+            <div class="loading-spinner">
                 <div class="spinner"></div>
+                <p>Loading Student Portal...</p>
+            </div>
+        </main>
+    </div>
+
+    <!-- Activity / Notification Details Modal (Admin Style) -->
+    <div id="activity-details-modal" class="activity-modal-overlay">
+        <div class="activity-modal-card">
+            <div class="activity-modal-header">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span id="modal-activity-badge" class="activity-cat-badge">Update</span>
+                    <span id="modal-activity-type-badge" style="font-size: 11px; font-weight: 700; color: var(--text-secondary);">Notification</span>
+                </div>
+                <button type="button" id="close-activity-modal-btn" class="modal-close-x" aria-label="Close">✕</button>
+            </div>
+            <div class="activity-modal-body">
+                <div class="activity-detail-field">
+                    <span class="activity-detail-label">Title</span>
+                    <h3 id="modal-activity-title" style="margin: 0; font-size: 15px; font-weight: 800; color: var(--text-primary);"></h3>
+                </div>
+                <div class="activity-detail-field">
+                    <span class="activity-detail-label">Details</span>
+                    <p id="modal-activity-message" class="activity-detail-val" style="margin: 0;"></p>
+                </div>
+                <div class="activity-detail-grid">
+                    <div class="activity-detail-field">
+                        <span class="activity-detail-label">Timestamp</span>
+                        <span id="modal-activity-timestamp" style="font-size: 12px; color: var(--text-secondary); font-weight: 600;"></span>
+                    </div>
+                    <div class="activity-detail-field">
+                        <span class="activity-detail-label">Portal Scope</span>
+                        <span id="modal-activity-scope" style="font-size: 12px; color: var(--text-secondary); font-weight: 600;">Student Portal</span>
+                    </div>
+                </div>
+            </div>
+            <div class="activity-modal-footer">
+                <button type="button" id="modal-mark-read-btn" class="btn btn-secondary btn-sm">Mark as Read</button>
+                <button type="button" id="modal-action-btn" class="btn btn-primary btn-sm">Open Related View</button>
             </div>
         </div>
-    </main>
+    </div>
 
-    <!-- Toast Container -->
-    <div class="toast-container" id="toast-container"></div>
+    <!-- Announcement Detail Modal (Mobile App AnnouncementDetailDialog Parity) -->
+    <div id="announcement-detail-modal" class="activity-modal-overlay">
+        <div class="activity-modal-card announcement-modal-card">
+            <div class="announcement-modal-hero">
+                <div class="announcement-modal-top">
+                    <span id="ann-modal-type-badge" class="ann-type-pill">General</span>
+                    <button type="button" id="close-announcement-modal-btn" class="modal-close-x modal-close-x-light" aria-label="Close">✕</button>
+                </div>
+                <h3 id="ann-modal-title" class="announcement-modal-title">Announcement</h3>
+                <div id="ann-modal-date" class="announcement-modal-date">
+                    <i data-lucide="clock" style="width: 12px; height: 12px;"></i>
+                    <span>—</span>
+                </div>
+            </div>
+            <div class="activity-modal-body">
+                <div id="ann-modal-deadline-banner" class="ann-deadline-banner hidden">
+                    <i data-lucide="calendar-clock" style="width: 16px; height: 16px; flex-shrink: 0;"></i>
+                    <div>
+                        <div class="ann-deadline-label">SUBMISSION DEADLINE</div>
+                        <div id="ann-modal-deadline-text" class="ann-deadline-val">—</div>
+                    </div>
+                </div>
+                <div id="ann-modal-body" class="ann-modal-body-text"></div>
+            </div>
+            <div class="activity-modal-footer">
+                <button type="button" id="ann-modal-dismiss-btn" class="btn btn-primary btn-sm">Got it</button>
+            </div>
+        </div>
+    </div>
 
-    <!-- Supabase JS -->
+    <!-- Reusable Confirmation Modal -->
+    <div id="confirm-action-modal" class="activity-modal-overlay">
+        <div class="activity-modal-card" style="max-width: 420px;">
+            <div class="activity-modal-header">
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <span id="confirm-modal-icon-wrap" class="confirm-modal-icon">
+                        <i data-lucide="alert-circle" style="width: 16px; height: 16px;"></i>
+                    </span>
+                    <strong id="confirm-modal-title" style="font-size: 15px; color: var(--text-primary);">Confirm Action</strong>
+                </div>
+                <button type="button" id="confirm-modal-close-btn" class="modal-close-x" aria-label="Close">✕</button>
+            </div>
+            <div class="activity-modal-body">
+                <p id="confirm-modal-message" style="margin: 0; font-size: 13.5px; color: var(--text-secondary); line-height: 1.55;"></p>
+            </div>
+            <div class="activity-modal-footer">
+                <button type="button" id="confirm-modal-cancel-btn" class="btn btn-secondary btn-sm">Cancel</button>
+                <button type="button" id="confirm-modal-ok-btn" class="btn btn-primary btn-sm">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Desktop Push Notification Popups (Lower-Right, Admin Style) -->
+    <div id="desktop-notifications-container" class="desktop-notifications-container"></div>
+
+    <!-- Toast Notifications Container -->
+    <div id="toast-container" class="toast-container"></div>
+
+    <!-- External Libraries -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <!-- jsPDF for PDF generation in submission workflow -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-    <!-- Dashboard Controller -->
-    <script src="js/student.js?v=4"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+                'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+    </script>
+
+    <!-- Core Student Portal Controller (ES Module) -->
+    <script type="module" src="js/student.js?v=5"></script>
 </body>
 
 </html>

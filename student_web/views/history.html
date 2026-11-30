@@ -1,37 +1,90 @@
-<!-- ScholarDoc Student Web — Submission History View -->
-<!-- Mirrors submission_history_screen.dart -->
+<div class="page-shell">
+    <!-- Active School Period Banner -->
+    <section class="card" style="padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="badge badge-navy" id="history-term-badge">
+                <i data-lucide="calendar-days"></i> ACTIVE SCHOOL PERIOD
+            </span>
+            <strong id="history-term-text" style="font-size:14px;">AY 2024-2025 • 1st Semester</strong>
+            <span class="badge badge-neutral" id="history-term-status">Checking...</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-primary btn-sm" id="history-new-submit-btn">
+                <i data-lucide="upload-cloud"></i> Submit / Update
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="history-refresh-btn">
+                <i data-lucide="refresh-cw"></i> Refresh
+            </button>
+        </div>
+    </section>
 
-<!-- Header Banner -->
-<div class="card view-page-header">
-    <div class="view-page-header-content">
-        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 16px;">
+    <!-- Summary Metrics Row -->
+    <section class="grid-4" id="history-metrics-row">
+        <div class="card" style="padding:16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Total Files</div>
+            <div id="metric-total-files" style="font-size:26px;font-weight:800;color:var(--text-primary);margin-top:4px;">0</div>
+        </div>
+        <div class="card" style="padding:16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Verified</div>
+            <div id="metric-verified-files" style="font-size:26px;font-weight:800;color:#10B981;margin-top:4px;">0</div>
+        </div>
+        <div class="card" style="padding:16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">In Review</div>
+            <div id="metric-pending-files" style="font-size:26px;font-weight:800;color:#2563EB;margin-top:4px;">0</div>
+        </div>
+        <div class="card" style="padding:16px;" id="metric-action-card">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Action Required</div>
+            <div id="metric-action-files" style="font-size:26px;font-weight:800;color:#F59E0B;margin-top:4px;">0</div>
+        </div>
+    </section>
+
+    <!-- Filter Chips -->
+    <div class="chip-row" id="history-filter-chips">
+        <button type="button" class="filter-chip active" data-filter="all">All</button>
+        <button type="button" class="filter-chip" data-filter="documents">Documents</button>
+        <button type="button" class="filter-chip" data-filter="timeline">Timeline</button>
+        <button type="button" class="filter-chip" data-filter="verified">Verified</button>
+        <button type="button" class="filter-chip" data-filter="pending">Pending</button>
+    </div>
+
+    <!-- Submitted Requirements List -->
+    <section class="card" id="history-docs-section">
+        <div class="card-header-row">
             <div>
-                <div class="page-label">SUBMISSION HISTORY</div>
-                <div class="page-title" id="history-scholarship">Document Submission Log</div>
-                <div class="page-subtitle" id="history-subtitle">Track and view all your submitted requirement files and receipts</div>
-            </div>
-            <div style="width: 48px; height: 48px; border-radius: var(--radius-xl); background: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px);">
-                <i data-lucide="folder-open" style="width: 24px; height: 24px; color: white;"></i>
+                <h3 class="card-title">
+                    <i data-lucide="folder-check" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                    Submitted Documentary Requirements
+                </h3>
+                <p class="card-subtitle">Real uploaded documents synced with your scholarship grantee record</p>
             </div>
         </div>
-    </div>
-</div>
+        <div id="history-docs-list" style="display:flex;flex-direction:column;gap:12px;">
+            <div class="loading-spinner" style="padding:24px;">
+                <div class="spinner"></div>
+                <span>Loading submission records...</span>
+            </div>
+        </div>
+    </section>
 
-<!-- History Log List Container -->
-<div id="history-list" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px;">
-    <div class="spinner-container">
-        <div class="spinner"></div>
-    </div>
-</div>
-
-<!-- Empty State -->
-<div class="empty-state hidden" id="history-empty">
-    <div style="width: 60px; height: 60px; border-radius: 50%; background: var(--primary-surface); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
-        <i data-lucide="folder-open" style="width: 28px; height: 28px; color: var(--primary);"></i>
-    </div>
-    <h3>No Submission History Found</h3>
-    <p>You haven't submitted any scholarship requirement files yet. Upload your ID cards and bank details to start.</p>
-    <button class="btn btn-primary-solid mt-md" onclick="loadView('submit')">
-        <i data-lucide="upload-cloud"></i> Submit Requirements
-    </button>
+    <!-- Submission Activity Timeline -->
+    <section class="card" id="history-timeline-section">
+        <div class="card-header-row">
+            <div>
+                <h3 class="card-title">
+                    <i data-lucide="activity" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                    Submission Activity Timeline
+                </h3>
+                <p class="card-subtitle">Live audit trail of your uploads and verification reviews</p>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="history-open-full-activity-btn">
+                Full Activity Log <i data-lucide="arrow-right"></i>
+            </button>
+        </div>
+        <div id="history-timeline-list" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="loading-spinner" style="padding:20px;">
+                <div class="spinner"></div>
+                <span>Loading submission timeline...</span>
+            </div>
+        </div>
+    </section>
 </div>

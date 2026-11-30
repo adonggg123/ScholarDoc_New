@@ -1,207 +1,242 @@
-// ScholarDoc Student Web — Notifications View Logic
-// Mirrors notification_screen.dart
+// ScholarDoc Student Web — Notifications View
+// Full Mobile App Parity (notifications_screen.dart):
+// Orphan announcement pruning, admin-scope filtering, zero fake fallback notices,
+// per-card Delete + Clear All with confirmation dialogs, Mark All Read, filter chips,
+// and direct AnnouncementDetailDialog routing.
 
-const sb = window.supabaseClient;
+import {
+    NotificationService,
+    classifyNotificationCategory
+} from '../services/notifications.js';
+import {
+    escapeHtml,
+    formatDateTime,
+    formatRelativeTime
+} from '../services/profile_sync.js';
+
 const uid = window.currentStudentUid;
-
-const listEl = document.getElementById('notifications-list');
-const emptyEl = document.getElementById('notifications-empty');
-const markAllReadBtn = document.getElementById('mark-all-read-btn');
+let items = [];
+let activeFilter = 'all';
 
 async function loadNotifications() {
+    if (!uid) return;
     try {
-        let items = [];
-
-        if (uid && sb) {
-            const { data, error } = await sb
-                .from('notifications')
-                .select()
-                .eq('studentId', uid)
-                .order('timestamp', { ascending: false });
-            if (!error && data) {
-                items = data.filter(n => {
-                    const sid = (n.studentId || '').toLowerCase();
-                    const title = (n.title || '').toLowerCase();
-                    const isAdminActivity = title.startsWith('new submission:') ||
-                                            title.startsWith('record update:') ||
-                                            title.startsWith('status change:') ||
-                                            n.type === 'admin_activity';
-                    return sid !== 'admin' && sid !== 'superadmin' && !isAdminActivity;
-                });
-            }
-        }
-
-        // If no user-specific notifications found, show default system welcome/update notifications
-        if (items.length === 0) {
-            items = [
-                {
-                    id: 'sys-1',
-                    type: 'success',
-                    title: 'Scholarship Documents Verified',
-                    message: 'Your Savings Account (SA) number and Student ID cards have been verified by the scholarship evaluation officer.',
-                    timestamp: new Date(Date.now() - 3600000 * 2).toISOString(),
-                    isRead: false
-                },
-                {
-                    id: 'sys-2',
-                    type: 'info',
-                    title: 'Welcome to ScholarDoc Student Portal',
-                    message: 'Access your verification checklist, submit missing requirements, and track payout statuses all in one place.',
-                    timestamp: new Date(Date.now() - 86400000).toISOString(),
-                    isRead: true
-                }
-            ];
-        }
-
-        if (listEl) {
-            emptyEl?.classList.add('hidden');
-            markAllReadBtn?.classList.remove('hidden');
-
-            const hasUnread = items.some(n => !n.isRead);
-            if (markAllReadBtn) {
-                markAllReadBtn.disabled = !hasUnread;
-            }
-
-            listEl.innerHTML = items.map(n => {
-                let badgeClass = 'badge-info', typeIcon = 'bell-ring', accentColor = 'var(--info)';
-                if (n.type === 'success') { badgeClass = 'badge-success'; typeIcon = 'check-circle'; accentColor = 'var(--success)'; }
-                else if (n.type === 'warning') { badgeClass = 'badge-warning'; typeIcon = 'alert-triangle'; accentColor = 'var(--warning)'; }
-                else if (n.type === 'error') { badgeClass = 'badge-danger'; typeIcon = 'x-circle'; accentColor = 'var(--error)'; }
-
-                const relativeTime = getRelativeTime(n.timestamp);
-                const isRead = n.isRead === true;
-
-                return `
-                    <div class="card notification-item ${isRead ? 'read' : 'unread'}" 
-                         data-id="${n.id}"
-                         style="cursor: pointer; transition: all 0.25s ease; ${!isRead ? 'border-left: 4px solid ' + accentColor + ';' : ''}">
-                        <div class="card-body" style="padding: 18px 22px; display: flex; align-items: flex-start; gap: 16px;">
-                            <div style="width: 42px; height: 42px; border-radius: var(--radius-lg); background: var(--bg-alt); border: 1.5px solid var(--border); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                                <i data-lucide="${typeIcon}" style="width: 20px; height: 20px; color: ${accentColor};"></i>
-                            </div>
-                            <div style="flex: 1; min-width: 0;">
-                                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                                    <div style="font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.1px;">${n.title || 'Notification'}</div>
-                                    ${!isRead ? `<span style="width: 7px; height: 7px; border-radius: 50%; background: ${accentColor}; display: inline-block;"></span>` : ''}
-                                </div>
-                                <div style="font-size: 13px; color: var(--text-secondary); line-height: 1.55; margin-bottom: 6px;">${n.message || ''}</div>
-                                <div style="font-size: 11.5px; color: var(--text-tertiary); font-weight: 500;">${relativeTime}</div>
-                            </div>
-                            ${!isRead ? `
-                                <button class="btn btn-sm btn-outline mark-read-btn" data-id="${n.id}" style="padding: 6px 12px; font-size: 11.5px; flex-shrink: 0;" title="Mark as read">
-                                    <i data-lucide="check"></i> Mark read
-                                </button>
-                            ` : ''}
-                        </div>
-                    </div>
-                `;
-            }).join('');
-
-            // Attach event listeners
-            document.querySelectorAll('.mark-read-btn').forEach(btn => {
-                btn.addEventListener('click', async (e) => {
-                    e.stopPropagation();
-                    const id = btn.dataset.id;
-                    if (id) {
-                        btn.disabled = true;
-                        if (uid && sb) {
-                            await sb.from('notifications').update({ isRead: true }).eq('id', id);
-                        }
-                        const card = btn.closest('.notification-item');
-                        if (card) {
-                            card.classList.remove('unread');
-                            card.classList.add('read');
-                            card.style.borderLeft = 'none';
-                            btn.remove();
-                        }
-                    }
-                });
-            });
-
-            // Click on notification to mark as read and navigate to corresponding screen
-            document.querySelectorAll('.notification-item').forEach(item => {
-                item.addEventListener('click', async () => {
-                    const id = item.dataset.id;
-                    const notifObj = items.find(x => String(x.id) === String(id));
-                    if (id && uid && sb) {
-                        sb.from('notifications').update({ isRead: true }).eq('id', id).then(() => {});
-                    }
-                    item.classList.remove('unread');
-                    item.classList.add('read');
-                    item.style.borderLeft = 'none';
-                    item.querySelector('.mark-read-btn')?.remove();
-
-                    if (notifObj && typeof window.resolveNotificationTarget === 'function' && typeof window.loadView === 'function') {
-                        const targetView = window.resolveNotificationTarget(notifObj);
-                        if (targetView && targetView !== 'notifications') {
-                            window.loadView(targetView);
-                        }
-                    }
-                });
-            });
-
-            if (window.lucide) window.lucide.createIcons();
-        }
-
-    } catch (err) {
-        console.error('Error loading notifications:', err);
-        if (listEl) {
-            listEl.innerHTML = `<p style="color: var(--text-secondary); text-align: center; padding: 20px;">Could not load notifications.</p>`;
-        }
+        items = await NotificationService.getNotifications(uid, { pruneOrphans: true });
+    } catch (e) {
+        console.warn('[notifications view]', e?.message || e);
+        items = [];
     }
+    renderNotifications();
 }
 
-// Mark all as read button
-markAllReadBtn?.addEventListener('click', async () => {
-    markAllReadBtn.disabled = true;
-    try {
-        if (uid && sb) {
-            await sb.from('notifications').update({ isRead: true }).eq('studentId', uid).eq('isRead', false);
-        }
-        document.querySelectorAll('.notification-item.unread').forEach(item => {
-            item.classList.remove('unread');
-            item.classList.add('read');
-            item.style.borderLeft = 'none';
-            item.querySelector('.mark-read-btn')?.remove();
+function renderNotifications() {
+    const listEl = document.getElementById('notifs-feed-list');
+    const unreadPill = document.getElementById('notifs-unread-pill');
+    const markAllBtn = document.getElementById('notifs-mark-all-btn');
+    const clearAllBtn = document.getElementById('notifs-clear-all-btn');
+
+    const unreadCount = items.filter((n) => !n.isRead).length;
+    if (unreadPill) {
+        unreadPill.textContent = `${unreadCount} Unread`;
+        unreadPill.className = unreadCount > 0 ? 'badge badge-info' : 'badge badge-neutral';
+    }
+    if (markAllBtn) markAllBtn.disabled = unreadCount === 0;
+    if (clearAllBtn) clearAllBtn.disabled = items.length === 0;
+
+    if (!listEl) return;
+
+    const filtered = items.filter((n) => {
+        if (activeFilter === 'unread') return !n.isRead;
+        if (activeFilter !== 'all') return classifyNotificationCategory(n) === activeFilter;
+        return true;
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `
+            <div class="empty-state" style="padding:40px 16px;">
+                <div class="empty-state-icon"><i data-lucide="bell-off"></i></div>
+                <h3>${items.length === 0 ? 'You’re All Caught Up!' : 'No Matching Notifications'}</h3>
+                <p>${items.length === 0
+                    ? 'You have no notifications right now. Document updates, verification results, and announcements will appear here automatically.'
+                    : 'Switch filter chips above to view other notifications.'}</p>
+            </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+        return;
+    }
+
+    const typeCfg = {
+        success: { icon: 'check-circle', bg: 'rgba(16,185,129,0.13)', color: '#059669' },
+        warning: { icon: 'alert-triangle', bg: 'rgba(245,158,11,0.14)', color: '#D97706' },
+        error: { icon: 'x-circle', bg: 'rgba(239,68,68,0.13)', color: '#DC2626' },
+        info: { icon: 'bell', bg: 'rgba(37,99,235,0.12)', color: '#2563EB' }
+    };
+
+    const catLabels = {
+        documents: 'Documents',
+        announcements: 'Announcement',
+        account: 'Account'
+    };
+
+    listEl.innerHTML = filtered.map((n) => {
+        const style = typeCfg[(n.type || 'info').toLowerCase()] || typeCfg.info;
+        const cat = classifyNotificationCategory(n);
+        const dt = formatDateTime(n.timestamp);
+        const rel = formatRelativeTime(n.timestamp);
+        return `
+            <article class="notif-row-card" data-id="${escapeHtml(n.id)}"
+                style="display:flex;align-items:flex-start;gap:14px;padding:15px 16px;border-radius:14px;border:1px solid ${n.isRead ? 'var(--border-color)' : 'rgba(37,99,235,0.35)'};background:${n.isRead ? 'var(--surface-color)' : 'rgba(37,99,235,0.045)'};cursor:pointer;transition:border-color 0.15s ease;">
+                <div style="width:40px;height:40px;border-radius:11px;background:${style.bg};color:${style.color};display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                    <i data-lucide="${style.icon}" style="width:19px;height:19px;"></i>
+                </div>
+                <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            ${!n.isRead ? '<span class="unread-dot"></span>' : ''}
+                            <strong style="font-size:14px;color:var(--text-primary);">${escapeHtml(n.title || 'Notification')}</strong>
+                            <span class="badge badge-neutral">${escapeHtml(catLabels[cat] || 'Update')}</span>
+                        </div>
+                        <span style="font-size:11.5px;color:var(--text-secondary);">${escapeHtml(rel || dt.date)}</span>
+                    </div>
+                    <p style="margin:6px 0 8px 0;font-size:13px;color:var(--text-secondary);line-height:1.5;white-space:pre-wrap;">${escapeHtml(n.message || '')}</p>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                        <span style="font-size:11px;color:var(--text-secondary);">${escapeHtml(dt.full)}</span>
+                        <div style="display:flex;align-items:center;gap:6px;">
+                            ${!n.isRead ? `
+                                <button type="button" class="btn btn-secondary btn-sm btn-mark-single" data-id="${escapeHtml(n.id)}">
+                                    <i data-lucide="check"></i> Mark Read
+                                </button>
+                            ` : ''}
+                            <button type="button" class="btn btn-danger-outline btn-sm btn-delete-single" data-id="${escapeHtml(n.id)}" title="Delete notification">
+                                <i data-lucide="trash-2"></i> Delete
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </article>
+        `;
+    }).join('');
+
+    // Wire row clicks & action buttons
+    listEl.querySelectorAll('.notif-row-card').forEach((card) => {
+        card.addEventListener('click', async (e) => {
+            if (e.target.closest('button')) return;
+            const id = card.dataset.id;
+            const item = items.find((n) => String(n.id) === String(id));
+            if (!item) return;
+            if (!item.isRead) {
+                try {
+                    await NotificationService.markAsRead(item.id);
+                    item.isRead = true;
+                    renderNotifications();
+                    await window.refreshNotifications?.();
+                } catch (_) {}
+            }
+            await window.navigateFromNotification?.(item);
         });
-        window.showToast?.('Updated', 'All notifications marked as read', 'success');
+    });
+
+    listEl.querySelectorAll('.btn-mark-single').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.id;
+            try {
+                await NotificationService.markAsRead(id);
+                const found = items.find((n) => String(n.id) === String(id));
+                if (found) found.isRead = true;
+                renderNotifications();
+                await window.refreshNotifications?.();
+            } catch (err) {
+                window.showToast?.('Error', err.message, 'error');
+            }
+        });
+    });
+
+    listEl.querySelectorAll('.btn-delete-single').forEach((btn) => {
+        btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const id = btn.dataset.id;
+            const ok = await window.openConfirmModal?.({
+                title: 'Delete Notification',
+                message: 'Are you sure you want to permanently remove this notification?',
+                confirmText: 'Delete',
+                danger: true
+            });
+            if (!ok) return;
+            try {
+                await NotificationService.deleteNotification(id);
+                items = items.filter((n) => String(n.id) !== String(id));
+                renderNotifications();
+                await window.refreshNotifications?.();
+                window.showToast?.('Deleted', 'Notification removed.', 'info');
+            } catch (err) {
+                window.showToast?.('Delete Failed', err.message, 'error');
+            }
+        });
+    });
+
+    if (window.lucide) window.lucide.createIcons();
+}
+
+// ─── Header Controls ────────────────────────────────────────────────────────
+document.querySelectorAll('#notifs-filter-chips .filter-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+        document.querySelectorAll('#notifs-filter-chips .filter-chip').forEach((c) => c.classList.remove('active'));
+        chip.classList.add('active');
+        activeFilter = chip.dataset.filter || 'all';
+        renderNotifications();
+    });
+});
+
+document.getElementById('notifs-mark-all-btn')?.addEventListener('click', async () => {
+    if (!uid) return;
+    try {
+        await NotificationService.markAllAsRead(uid);
+        items = items.map((n) => ({ ...n, isRead: true }));
+        renderNotifications();
+        await window.refreshNotifications?.();
+        window.showToast?.('Marked Read', 'All notifications marked as read.', 'success');
     } catch (err) {
-        console.error('Error marking all as read:', err);
-        markAllReadBtn.disabled = false;
+        window.showToast?.('Error', err.message, 'error');
     }
 });
 
-// Relative time helper
-function getRelativeTime(timestamp) {
-    if (!timestamp) return 'Just now';
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diffMs = now - date;
-    const diffSec = Math.floor(diffMs / 1000);
-    const diffMin = Math.floor(diffSec / 60);
-    const diffHr = Math.floor(diffMin / 60);
-    const diffDays = Math.floor(diffHr / 24);
+document.getElementById('notifs-clear-all-btn')?.addEventListener('click', async () => {
+    if (!uid || items.length === 0) return;
+    const ok = await window.openConfirmModal?.({
+        title: 'Clear All Notices?',
+        message: 'This will permanently delete all notifications in your inbox. This action cannot be undone.',
+        confirmText: 'Clear All',
+        danger: true
+    });
+    if (!ok) return;
+    try {
+        await NotificationService.clearAllNotifications(uid);
+        items = [];
+        renderNotifications();
+        await window.refreshNotifications?.();
+        window.showToast?.('Cleared', 'All notifications have been cleared.', 'info');
+    } catch (err) {
+        window.showToast?.('Clear Failed', err.message, 'error');
+    }
+});
 
-    if (diffSec < 60) return 'Just now';
-    if (diffMin < 60) return `${diffMin}m ago`;
-    if (diffHr < 24) return `${diffHr}h ago`;
-    if (diffDays === 1) return 'Yesterday';
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-}
+document.getElementById('notifs-refresh-btn')?.addEventListener('click', async () => {
+    await loadNotifications();
+    await window.refreshNotifications?.();
+    window.showToast?.('Refreshed', 'Notifications inbox synchronized.', 'success');
+});
 
+const onNotifsUpdated = (e) => {
+    if (Array.isArray(e.detail)) {
+        items = e.detail;
+        renderNotifications();
+    }
+};
+window.addEventListener('scholardoc:notifications-updated', onNotifsUpdated);
+window.registerViewCleanup?.(() => {
+    window.removeEventListener('scholardoc:notifications-updated', onNotifsUpdated);
+});
+
+// Init
 loadNotifications();
-
-// Real-time subscription
-if (uid && sb) {
-    sb.channel('notifications-view-reload')
-        .on('postgres_changes', {
-            event: '*',
-            schema: 'public',
-            table: 'notifications',
-            filter: `studentId=eq.${uid}`
-        }, () => {
-            loadNotifications();
-        })
-        .subscribe();
-}

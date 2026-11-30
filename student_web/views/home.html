@@ -1,202 +1,169 @@
-<!-- ScholarDoc Student Web — Modern Home Dashboard View -->
-<!-- Mirrors home_screen.dart with Desktop 2-Column Balanced Grid -->
-
-<div class="dashboard-layout">
-    <!-- Main Left Column -->
-    <div class="dashboard-main">
-        
-        <!-- Hero Welcome Banner -->
-        <div class="card welcome-banner">
-            <div class="welcome-banner-overlay"></div>
-            <div class="welcome-banner-content">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 20px; position: relative; z-index: 3;">
-                    <div style="flex: 1; min-width: 0;">
-                        <div class="welcome-greeting" id="home-greeting">GOOD DAY</div>
-                        <div class="welcome-name" id="home-name">Student!</div>
-                        <div style="margin-top: 10px; display: flex; align-items: center; gap: 10px;" id="home-badge-container">
-                            <span class="badge badge-success">
-                                <i data-lucide="badge-check"></i> Verified Scholar
-                            </span>
-                        </div>
-                    </div>
-                    <div id="home-avatar" class="welcome-avatar">
-                        <i data-lucide="user" style="color: white; width: 32px; height: 32px;"></i>
-                    </div>
+<div class="page-shell">
+    <!-- Hero Welcome Banner -->
+    <section class="hero-banner">
+        <div class="hero-left">
+            <div class="hero-avatar" id="home-avatar" title="View My Profile">
+                <span id="home-avatar-initial">S</span>
+            </div>
+            <div>
+                <div class="hero-greeting" id="home-greeting">Welcome back,</div>
+                <h2 class="hero-name" id="home-student-name">Scholar</h2>
+                <div class="hero-badges">
+                    <span class="hero-pill" id="home-status-badge">
+                        <i data-lucide="shield-check" style="width:12px;height:12px;"></i>
+                        <span>Checking status...</span>
+                    </span>
+                    <span class="hero-pill" id="home-program-pill">
+                        <i data-lucide="graduation-cap" style="width:12px;height:12px;"></i>
+                        <span>Loading program...</span>
+                    </span>
                 </div>
             </div>
         </div>
-
-        <!-- Quick Actions Row -->
-        <div>
-            <div class="section-header">
-                <i data-lucide="zap" style="width: 15px; height: 15px; color: var(--gold);"></i>
-                Quick Actions
-            </div>
-            <div class="grid-2">
-                <div class="card action-card" onclick="loadView('submit')" id="action-upload">
-                    <div class="card-body" style="padding: 22px 20px; display: flex; align-items: center; gap: 16px;">
-                        <div style="width: 50px; height: 50px; border-radius: var(--radius-xl); background: rgba(15, 50, 96, 0.08); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                            <i data-lucide="upload-cloud" style="width: 24px; height: 24px; color: var(--primary);"></i>
-                        </div>
-                        <div style="flex: 1; min-width: 0;">
-                            <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 15px; color: var(--text-primary); letter-spacing: -0.2px;">Submit Requirements</div>
-                            <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">Upload ID & digital signature</div>
-                        </div>
-                        <i data-lucide="chevron-right" style="width: 18px; height: 18px; color: var(--text-tertiary);"></i>
-                    </div>
-                </div>
-
-                <div class="card action-card" onclick="loadView('history')" id="action-history">
-                    <div class="card-body" style="padding: 22px 20px; display: flex; align-items: center; gap: 16px;">
-                        <div style="width: 50px; height: 50px; border-radius: var(--radius-xl); background: var(--success-soft); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                            <i data-lucide="history" style="width: 24px; height: 24px; color: var(--success);"></i>
-                        </div>
-                        <div style="flex: 1; min-width: 0;">
-                            <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 15px; color: var(--text-primary); letter-spacing: -0.2px;">Submission History</div>
-                            <div style="font-size: 12.5px; color: var(--text-secondary); margin-top: 2px;">View receipts & past logs</div>
-                        </div>
-                        <i data-lucide="chevron-right" style="width: 18px; height: 18px; color: var(--text-tertiary);"></i>
-                    </div>
-                </div>
-            </div>
+        <div class="hero-right">
+            <button class="btn btn-gold btn-sm" id="home-hero-submit-btn" type="button">
+                <i data-lucide="upload-cloud"></i> Submit Documents
+            </button>
+            <button class="btn btn-secondary btn-sm" id="home-refresh-btn" type="button"
+                style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.25);color:#fff;">
+                <i data-lucide="refresh-cw"></i> Refresh
+            </button>
         </div>
+    </section>
 
-        <!-- System Feature Carousel Banner -->
-        <div class="card" style="overflow: hidden; border-radius: var(--radius-2xl);" id="carousel-container">
-            <div style="position: relative; width: 100%; height: 180px; overflow: hidden; border-radius: var(--radius-2xl);" id="carousel-track-wrapper">
-                <div id="carousel-track" style="display: flex; transition: transform 0.5s var(--ease-out); height: 100%;">
-                    
-                    <!-- Slide 1 -->
-                    <div style="min-width: 100%; height: 100%; position: relative; overflow: hidden; flex-shrink: 0;">
-                        <img src="assets/Slide_image1.jpg" alt="Banner 1" style="width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; z-index: 1;">
-                        <div style="position: absolute; inset: 0; background: linear-gradient(135deg, rgba(10, 30, 61, 0.90) 0%, rgba(15, 50, 96, 0.75) 100%); z-index: 2;"></div>
-                        <div style="position: relative; z-index: 4; padding: 26px 30px; height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 20px; color: white;">
-                            <div style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;">
-                                <span style="padding: 4px 12px; border-radius: var(--radius-full); background: rgba(251, 192, 45, 0.22); border: 1px solid rgba(251, 192, 45, 0.4); font-size: 9.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--gold);">FASTER DISBURSEMENT</span>
-                                <h3 style="font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 900; letter-spacing: -0.3px; margin: 8px 0 4px; line-height: 1.2; color: white;">Digital Document Submissions</h3>
-                                <p style="font-size: 13px; color: rgba(255, 255, 255, 0.85); line-height: 1.4; margin: 0;">Capture your ID card photos and sign your documents right from your browser.</p>
-                            </div>
-                            <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); border: 1.5px solid rgba(255, 255, 255, 0.3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; backdrop-filter: blur(8px);">
-                                <i data-lucide="file-check" style="width: 24px; height: 24px; color: white;"></i>
-                            </div>
-                        </div>
-                    </div>
+    <!-- Quick Actions Row -->
+    <section class="quick-actions-grid">
+        <button class="quick-action-card" data-nav="submit" type="button">
+            <div class="quick-action-icon" style="background:rgba(15,50,96,0.1);color:#0F3260;">
+                <i data-lucide="upload-cloud"></i>
+            </div>
+            <div>
+                <div class="quick-action-title">Upload Docs</div>
+                <div class="quick-action-sub">ID, COR &amp; ATM Proof</div>
+            </div>
+        </button>
 
-                    <!-- Slide 2 -->
-                    <div style="min-width: 100%; height: 100%; position: relative; overflow: hidden; flex-shrink: 0;">
-                        <img src="assets/Slide_image2.jpg" alt="Banner 2" style="width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; z-index: 1;">
-                        <div style="position: absolute; inset: 0; background: linear-gradient(135deg, rgba(2, 44, 100, 0.90) 0%, rgba(30, 136, 229, 0.75) 100%); z-index: 2;"></div>
-                        <div style="position: relative; z-index: 4; padding: 26px 30px; height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 20px; color: white;">
-                            <div style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;">
-                                <span style="padding: 4px 12px; border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.2); font-size: 9.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: white;">SMART VERIFICATION</span>
-                                <h3 style="font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 900; letter-spacing: -0.3px; margin: 8px 0 4px; line-height: 1.2; color: white;">Automated OCR Validation</h3>
-                                <p style="font-size: 13px; color: rgba(255, 255, 255, 0.85); line-height: 1.4; margin: 0;">Instant text extraction cross-checks your billing details seamlessly.</p>
-                            </div>
-                            <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); border: 1.5px solid rgba(255, 255, 255, 0.3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; backdrop-filter: blur(8px);">
-                                <i data-lucide="scan-line" style="width: 24px; height: 24px; color: white;"></i>
-                            </div>
-                        </div>
-                    </div>
+        <button class="quick-action-card" data-nav="status" type="button">
+            <div class="quick-action-icon" style="background:rgba(16,185,129,0.12);color:#059669;">
+                <i data-lucide="clipboard-check"></i>
+            </div>
+            <div>
+                <div class="quick-action-title">Track Status</div>
+                <div class="quick-action-sub">4-stage verification</div>
+            </div>
+        </button>
 
-                    <!-- Slide 3 -->
-                    <div style="min-width: 100%; height: 100%; position: relative; overflow: hidden; flex-shrink: 0;">
-                        <img src="assets/slide_image3.jpg" alt="Banner 3" style="width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; z-index: 1;">
-                        <div style="position: absolute; inset: 0; background: linear-gradient(135deg, rgba(6, 78, 59, 0.90) 0%, rgba(16, 185, 129, 0.75) 100%); z-index: 2;"></div>
-                        <div style="position: relative; z-index: 4; padding: 26px 30px; height: 100%; display: flex; align-items: center; justify-content: space-between; gap: 20px; color: white;">
-                            <div style="flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center;">
-                                <span style="padding: 4px 12px; border-radius: var(--radius-full); background: rgba(255, 255, 255, 0.2); font-size: 9.5px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: white;">REAL-TIME SYNC</span>
-                                <h3 style="font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 900; letter-spacing: -0.3px; margin: 8px 0 4px; line-height: 1.2; color: white;">Track Approval Status</h3>
-                                <p style="font-size: 13px; color: rgba(255, 255, 255, 0.85); line-height: 1.4; margin: 0;">Get notified immediately when scholarship coordinators review your submission.</p>
-                            </div>
-                            <div style="width: 52px; height: 52px; border-radius: 50%; background: rgba(255, 255, 255, 0.15); border: 1.5px solid rgba(255, 255, 255, 0.3); display: flex; align-items: center; justify-content: center; flex-shrink: 0; backdrop-filter: blur(8px);">
-                                <i data-lucide="bell-ring" style="width: 24px; height: 24px; color: white;"></i>
-                            </div>
-                        </div>
-                    </div>
+        <button class="quick-action-card" data-nav="history" type="button">
+            <div class="quick-action-icon" style="background:rgba(245,158,11,0.14);color:#D97706;">
+                <i data-lucide="history"></i>
+            </div>
+            <div>
+                <div class="quick-action-title">View History</div>
+                <div class="quick-action-sub">Files &amp; audit timeline</div>
+            </div>
+        </button>
 
+        <button class="quick-action-card" data-nav="activity_log" type="button">
+            <div class="quick-action-icon" style="background:rgba(37,99,235,0.12);color:#2563EB;">
+                <i data-lucide="shield-check"></i>
+            </div>
+            <div>
+                <div class="quick-action-title">Account Activity</div>
+                <div class="quick-action-sub">Security &amp; login log</div>
+            </div>
+        </button>
+    </section>
+
+    <!-- System Banner Carousel -->
+    <section class="banner-carousel" id="home-banner-carousel" aria-label="Campus Highlights">
+        <div id="home-banner-slides"></div>
+        <button class="carousel-nav-btn carousel-prev" id="carousel-prev-btn" type="button" aria-label="Previous Slide">
+            <i data-lucide="chevron-left" style="width:18px;height:18px;"></i>
+        </button>
+        <button class="carousel-nav-btn carousel-next" id="carousel-next-btn" type="button" aria-label="Next Slide">
+            <i data-lucide="chevron-right" style="width:18px;height:18px;"></i>
+        </button>
+        <div class="carousel-dots" id="home-carousel-dots"></div>
+    </section>
+
+    <!-- Scholarship Status Card + Weekly Calendar -->
+    <div class="grid-2">
+        <!-- Term-Aware Scholarship Status Card -->
+        <section class="card" id="home-scholarship-card" style="cursor:pointer;">
+            <div class="card-header-row" style="margin-bottom:12px;">
+                <div>
+                    <span class="badge badge-navy" id="home-term-chip">
+                        <i data-lucide="calendar"></i> AY 2024-2025 • 1st Semester
+                    </span>
+                    <h3 class="card-title" style="margin-top:8px;" id="home-scholarship-name">TES Scholarship</h3>
                 </div>
-                <!-- Carousel Dots -->
-                <div style="position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; padding: 6px 14px; background: rgba(0,0,0,0.35); border-radius: var(--radius-full); backdrop-filter: blur(8px); z-index: 10;" id="carousel-dots">
-                    <div class="carousel-dot active" data-index="0" style="width: 8px; height: 8px; border-radius: 50%; background: white; opacity: 1; cursor: pointer; transition: all 0.3s;"></div>
-                    <div class="carousel-dot" data-index="1" style="width: 8px; height: 8px; border-radius: 50%; background: white; opacity: 0.4; cursor: pointer; transition: all 0.3s;"></div>
-                    <div class="carousel-dot" data-index="2" style="width: 8px; height: 8px; border-radius: 50%; background: white; opacity: 0.4; cursor: pointer; transition: all 0.3s;"></div>
+                <span class="badge badge-neutral" id="home-term-status-pill">Loading...</span>
+            </div>
+
+            <div id="home-scholarship-details"
+                style="padding:14px;border-radius:12px;background:var(--surface-muted);display:flex;flex-direction:column;gap:8px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;">
+                    <span style="color:var(--text-secondary);font-weight:600;" id="home-sync-label">CYCLE STATUS</span>
+                    <span style="font-weight:700;color:var(--text-primary);" id="home-sync-value">—</span>
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;">
+                    <span style="color:var(--text-secondary);font-weight:600;">STUDENT ID</span>
+                    <span style="font-weight:700;color:var(--text-primary);" id="home-card-student-no">—</span>
                 </div>
             </div>
-        </div>
 
-        <!-- Recent Updates Feed -->
-        <div>
-            <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px;">
-                <div class="section-header" style="margin-bottom: 0;">
-                    <i data-lucide="bell" style="width: 15px; height: 15px; color: var(--primary);"></i>
-                    Recent Campus Updates
-                </div>
-                <button class="btn btn-sm btn-outline" onclick="loadView('notifications')">
-                    View All <i data-lucide="arrow-right"></i>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-top:14px;gap:10px;flex-wrap:wrap;">
+                <span style="font-size:12px;color:var(--text-secondary);" id="home-scholarship-cta-hint">
+                    Click to inspect full 4-stage verification timeline
+                </span>
+                <button class="btn btn-primary btn-sm" id="home-card-action-btn" type="button">
+                    View Tracking <i data-lucide="arrow-right"></i>
                 </button>
             </div>
-            <div id="announcements-list">
-                <div class="spinner-container">
-                    <div class="spinner"></div>
-                </div>
-            </div>
-        </div>
+        </section>
 
+        <!-- Weekly Calendar Card -->
+        <section class="card">
+            <div class="card-header-row" style="margin-bottom:14px;">
+                <div>
+                    <h3 class="card-title">
+                        <i data-lucide="calendar-days" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                        <span id="calendar-month-year">Calendar</span>
+                    </h3>
+                    <p class="card-subtitle" id="calendar-week-range">—</p>
+                </div>
+                <span class="badge badge-info" id="calendar-today-badge">Today</span>
+            </div>
+
+            <div class="week-days-grid" id="calendar-week-grid"></div>
+
+            <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-color);display:flex;align-items:center;justify-content:space-between;font-size:12.5px;color:var(--text-secondary);">
+                <span id="calendar-today-full">Today</span>
+                <span style="font-weight:600;color:var(--primary-color);">USTP Oroquieta</span>
+            </div>
+        </section>
     </div>
 
-    <!-- Sidebar Right Column -->
-    <div class="dashboard-sidebar">
-        
-        <!-- Scholarship Status Card -->
-        <div>
-            <div class="section-header">
-                <i data-lucide="award" style="width: 15px; height: 15px; color: var(--gold);"></i>
-                Program Status
+    <!-- Recent Updates (Announcements) -->
+    <section class="card">
+        <div class="card-header-row">
+            <div>
+                <h3 class="card-title">
+                    <i data-lucide="megaphone" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                    Recent Updates &amp; Announcements
+                </h3>
+                <p class="card-subtitle">Official notices and scholarship deadlines synced in real time</p>
             </div>
-            <div class="card" id="scholarship-status-card">
-                <div class="spinner-container" id="status-loading">
-                    <div class="spinner"></div>
-                </div>
-            </div>
+            <button class="btn btn-secondary btn-sm hidden" id="home-toggle-all-announcements" type="button">
+                See All
+            </button>
         </div>
 
-        <!-- Weekly Schedule Calendar Strip -->
-        <div>
-            <div class="section-header">
-                <i data-lucide="calendar" style="width: 15px; height: 15px; color: var(--primary);"></i>
-                Academic Calendar
-            </div>
-            <div class="card" id="calendar-card">
-                <div class="calendar-container">
-                    <div class="calendar-header-row">
-                        <span style="font-family: 'Outfit', sans-serif; font-size: 15px; font-weight: 800; color: var(--text-primary);" id="calendar-month">Month Year</span>
-                        <span style="font-size: 11px; font-weight: 800; color: var(--text-tertiary); letter-spacing: 0.8px; text-transform: uppercase;">THIS WEEK</span>
-                    </div>
-                    <div class="calendar-days-grid" id="calendar-days"></div>
-                </div>
+        <div id="home-announcements-list" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="loading-spinner" style="padding:24px;">
+                <div class="spinner"></div>
+                <span>Loading announcements...</span>
             </div>
         </div>
-
-        <!-- Scholar Support Card -->
-        <div class="card" style="background: linear-gradient(135deg, rgba(15, 50, 96, 0.04) 0%, rgba(251, 192, 45, 0.05) 100%);">
-            <div class="card-body" style="padding: 22px;">
-                <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 10px;">
-                    <div style="width: 38px; height: 38px; border-radius: var(--radius-lg); background: var(--primary); color: var(--gold); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                        <i data-lucide="help-circle" style="width: 20px; height: 20px;"></i>
-                    </div>
-                    <div>
-                        <div style="font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 800; color: var(--text-primary);">Need Assistance?</div>
-                        <div style="font-size: 12px; color: var(--text-secondary);">Scholarship Coordinator Office</div>
-                    </div>
-                </div>
-                <p style="font-size: 12.5px; color: var(--text-secondary); line-height: 1.5; margin-bottom: 14px;">
-                    Have questions about document requirements or disbursement schedules? Contact the scholarship office.
-                </p>
-                <button class="btn btn-outline btn-sm btn-block" onclick="loadView('directory')">
-                    <i data-lucide="users"></i> View Scholar Directory
-                </button>
-            </div>
-        </div>
-
-    </div>
+    </section>
 </div>

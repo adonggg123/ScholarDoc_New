@@ -1,112 +1,137 @@
-// ScholarDoc Student Web — Scholar Directory View Logic
-// Mirrors user_directory_screen.dart
+// ScholarDoc Student Web — Scholar Directory View
+// Queries ONLY public display columns from `student_grantees` (never exposes SA numbers,
+// mobile numbers, birthdates, personal emails, or private document URLs).
+
+import {
+    pickNonEmpty,
+    normalizeScholarshipName,
+    escapeHtml
+} from '../services/profile_sync.js';
 
 const sb = window.supabaseClient;
-const gridEl = document.getElementById('scholars-grid');
-const emptyEl = document.getElementById('directory-empty');
-const searchInput = document.getElementById('search-input');
-
-let allScholars = [];
-let searchQuery = '';
+let scholars = [];
 
 async function loadDirectory() {
+    if (!sb) return;
     try {
+        // Public-only column whitelist (privacy-preserving)
         const { data, error } = await sb
-            .from('students')
-            .select()
-            .order('fullName', { ascending: true });
+            .from('student_grantees')
+            .select('uid, full_name, fullName, program_name, course, year_level, year, scholarship_name, profile_picture_url, profilePictureUrl, status')
+            .order('full_name', { ascending: true });
 
         if (error) throw error;
-
-        allScholars = data || [];
-        renderDirectory();
-
+        scholars = (data || []).map((row) => ({
+            uid: row.uid,
+            name: pickNonEmpty([row.fullName, row.full_name], 'Unnamed Scholar'),
+            program: pickNonEmpty([row.course, row.program_name], 'Unspecified Program'),
+            year: pickNonEmpty([row.year, row.year_level], '—'),
+            scholarship: normalizeScholarshipName(row.scholarship_name),
+            photo: pickNonEmpty([row.profilePictureUrl, row.profile_picture_url]),
+            status: pickNonEmpty([row.status], 'Active')
+        }));
     } catch (err) {
-        console.error('Error loading directory:', err);
-        if (gridEl) {
-            gridEl.innerHTML = `<p style="color: var(--text-secondary); text-align: center; padding: 20px;">Could not load directory.</p>`;
-        }
+        console.warn('[Scholar Directory]', err?.message || err);
+        scholars = [];
     }
+
+    populateFilters();
+    renderDirectory();
+}
+
+function populateFilters() {
+    const progSelect = document.getElementById('directory-program-filter');
+    const yearSelect = document.getElementById('directory-year-filter');
+    if (!progSelect || !yearSelect) return;
+
+    const currentProg = progSelect.value;
+    const currentYear = yearSelect.value;
+
+    const programs = [...new Set(scholars.map((s) => s.program).filter((p) => p && p !== 'Unspecified Program'))].sort();
+    const years = [...new Set(scholars.map((s) => s.year).filter((y) => y && y !== '—'))].sort();
+
+    progSelect.innerHTML = `<option value="">All Programs</option>` +
+        programs.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+    yearSelect.innerHTML = `<option value="">All Year Levels</option>` +
+        years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join('');
+
+    if (programs.includes(currentProg)) progSelect.value = currentProg;
+    if (years.includes(currentYear)) yearSelect.value = currentYear;
 }
 
 function renderDirectory() {
+    const gridEl = document.getElementById('directory-grid');
+    const countBadge = document.getElementById('directory-count-badge');
     if (!gridEl) return;
 
-    const query = searchQuery.trim().toLowerCase();
-    const filtered = allScholars.filter(s => {
-        const fullName = (s.fullName || '').toLowerCase();
-        const course = (s.course || '').toLowerCase();
-        const scholarship = (s.scholarshipName || '').toLowerCase();
-        const section = (s.section || '').toLowerCase();
-        return fullName.includes(query) || course.includes(query) || scholarship.includes(query) || section.includes(query);
+    const query = (document.getElementById('directory-search-input')?.value || '').trim().toLowerCase();
+    const progFilter = document.getElementById('directory-program-filter')?.value || '';
+    const yearFilter = document.getElementById('directory-year-filter')?.value || '';
+
+    const filtered = scholars.filter((s) => {
+        if (progFilter && s.program !== progFilter) return false;
+        if (yearFilter && s.year !== yearFilter) return false;
+        if (query) {
+            const hay = `${s.name} ${s.program} ${s.year} ${s.scholarship}`.toLowerCase();
+            if (!hay.includes(query)) return false;
+        }
+        return true;
     });
 
+    if (countBadge) {
+        countBadge.textContent = `${filtered.length} Scholar${filtered.length === 1 ? '' : 's'}`;
+    }
+
     if (filtered.length === 0) {
-        gridEl.innerHTML = '';
-        emptyEl?.classList.remove('hidden');
+        gridEl.innerHTML = `
+            <div class="card empty-state" style="grid-column:1 / -1;">
+                <div class="empty-state-icon"><i data-lucide="users"></i></div>
+                <h3>No Scholars Found</h3>
+                <p>No campus scholars matched your current search or filter criteria.</p>
+            </div>
+        `;
         if (window.lucide) window.lucide.createIcons();
         return;
     }
 
-    emptyEl?.classList.add('hidden');
-
-    gridEl.innerHTML = filtered.map(s => {
-        const isOnline = s.isOnline === true;
-        const fullName = s.fullName || 'Anonymous Scholar';
-        const course = s.course || 'Unspecified Course';
-        const year = s.year || '';
-        const section = s.section ? `• Sec ${s.section}` : '';
-        const scholarship = s.scholarshipName || 'Scholar';
-        const photoUrl = s.profilePictureUrl;
-        const initial = fullName.charAt(0).toUpperCase() || 'S';
-
+    const myUid = window.currentStudentUid;
+    gridEl.innerHTML = filtered.map((s) => {
+        const isMe = myUid && s.uid === myUid;
+        const initial = s.name.charAt(0).toUpperCase() || 'S';
         return `
-            <div class="card" style="padding: 20px 18px; transition: all 0.25s ease;">
-                <div style="display: flex; align-items: center; gap: 14px;">
-                    <!-- Avatar Stack with Presence Indicator -->
-                    <div style="position: relative; width: 46px; height: 46px; flex-shrink: 0;">
-                        <div style="width: 46px; height: 46px; border-radius: 50%; overflow: hidden; background: var(--gradient-primary); color: white; display: flex; align-items: center; justify-content: center; font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 800;">
-                            ${photoUrl ? `
-                                <img src="${photoUrl}" alt="${fullName}" style="width: 100%; height: 100%; object-fit: cover;">
-                            ` : `
-                                <span>${initial}</span>
-                            `}
-                        </div>
-                        <div style="position: absolute; bottom: -1px; right: -1px; width: 12px; height: 12px; border-radius: 50%; background: ${isOnline ? 'var(--success)' : 'var(--slate-400)'}; border: 2px solid var(--surface);"></div>
-                    </div>
-
-                    <!-- Details -->
-                    <div style="flex: 1; min-width: 0;">
-                        <div style="font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 800; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.1px;">${fullName}</div>
-                        <div style="font-size: 12px; color: var(--text-secondary); font-weight: 500; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">${course} ${year ? '• ' + year : ''} ${section}</div>
-                        <div style="margin-top: 6px;">
-                            <span class="badge badge-info" style="padding: 2px 8px; font-size: 9.5px;">${scholarship}</span>
-                        </div>
+            <article class="card" style="padding:16px;display:flex;align-items:center;gap:14px;">
+                <div style="width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#0F3260,#D4AF37);padding:2px;flex-shrink:0;">
+                    <div style="width:100%;height:100%;border-radius:50%;background:var(--surface-color);display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;color:var(--primary-color);">
+                        ${s.photo ? `<img src="${escapeHtml(s.photo)}" alt="${escapeHtml(s.name)}" style="width:100%;height:100%;object-fit:cover;">` : escapeHtml(initial)}
                     </div>
                 </div>
-            </div>
+                <div style="flex:1;min-width:0;">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong style="font-size:14px;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(s.name)}</strong>
+                        ${isMe ? '<span class="badge badge-info">You</span>' : ''}
+                    </div>
+                    <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                        ${escapeHtml(s.program)}
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;margin-top:7px;flex-wrap:wrap;">
+                        <span class="badge badge-navy">${escapeHtml(s.scholarship)}</span>
+                        <span class="badge badge-neutral">${escapeHtml(s.year)}</span>
+                    </div>
+                </div>
+            </article>
         `;
     }).join('');
 
     if (window.lucide) window.lucide.createIcons();
 }
 
-// Search Input Listener
-searchInput?.addEventListener('input', (e) => {
-    searchQuery = e.target.value;
-    renderDirectory();
+document.getElementById('directory-search-input')?.addEventListener('input', renderDirectory);
+document.getElementById('directory-program-filter')?.addEventListener('change', renderDirectory);
+document.getElementById('directory-year-filter')?.addEventListener('change', renderDirectory);
+document.getElementById('directory-refresh-btn')?.addEventListener('click', async () => {
+    await loadDirectory();
+    window.showToast?.('Refreshed', 'Scholar directory updated.', 'success');
 });
 
-// Initial load
+// Init
 loadDirectory();
-
-// Real-time subscription
-const channel = sb.channel('directory-view-reload')
-    .on('postgres_changes', {
-        event: '*',
-        schema: 'public',
-        table: 'students'
-    }, () => {
-        loadDirectory();
-    })
-    .subscribe();

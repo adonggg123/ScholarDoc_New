@@ -1,38 +1,44 @@
-<!-- ScholarDoc Student Web — Notifications View -->
-<!-- Mirrors notification_screen.dart -->
-
-<!-- Header Banner -->
-<div class="card view-page-header">
-    <div class="view-page-header-content">
-        <div
-            style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 14px;">
+<div class="page-shell">
+    <!-- Top Header & Controls -->
+    <section class="card" style="padding:16px 20px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
             <div>
-                <div class="page-label">NOTIFICATIONS & ALERTS</div>
-                <div class="page-title">Real-Time Updates</div>
-                <div class="page-subtitle">Stay informed about your scholarship verification, evaluations, and campus
-                    announcements</div>
+                <h3 class="card-title">
+                    <i data-lucide="bell-ring" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                    Notifications Inbox
+                    <span class="badge badge-info" id="notifs-unread-pill">0 Unread</span>
+                </h3>
+                <p class="card-subtitle">Real-time document alerts, verification outcomes, and official announcements</p>
             </div>
-            <button class="btn btn-sm" id="mark-all-read-btn"
-                style="background: rgba(255,255,255,0.18); color: white; border: 1.5px solid rgba(255,255,255,0.3); backdrop-filter: blur(8px); padding: 8px 18px;">
-                <i data-lucide="check-check"></i> Mark All as Read
-            </button>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="notifs-mark-all-btn">
+                    <i data-lucide="check-check"></i> Mark All Read
+                </button>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="notifs-clear-all-btn">
+                    <i data-lucide="trash-2"></i> Clear All
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="notifs-refresh-btn">
+                    <i data-lucide="refresh-cw"></i> Refresh
+                </button>
+            </div>
         </div>
-    </div>
-</div>
 
-<!-- Notification Feed List -->
-<div id="notifications-list" style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 28px;">
-    <div class="spinner-container">
-        <div class="spinner"></div>
-    </div>
-</div>
+        <div class="chip-row" id="notifs-filter-chips" style="margin-top:14px;">
+            <button type="button" class="filter-chip active" data-filter="all">All</button>
+            <button type="button" class="filter-chip" data-filter="unread">Unread</button>
+            <button type="button" class="filter-chip" data-filter="documents">Documents &amp; Status</button>
+            <button type="button" class="filter-chip" data-filter="announcements">Announcements</button>
+            <button type="button" class="filter-chip" data-filter="account">Account &amp; Security</button>
+        </div>
+    </section>
 
-<!-- Empty State -->
-<div class="empty-state hidden" id="notifications-empty">
-    <div
-        style="width: 60px; height: 60px; border-radius: 50%; background: var(--success-soft); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
-        <i data-lucide="bell-off" style="width: 28px; height: 28px; color: var(--success);"></i>
-    </div>
-    <h3>You're All Caught Up!</h3>
-    <p>You currently have no unread notifications or action alerts. Check back later for scholarship announcements.</p>
+    <!-- Notifications Feed -->
+    <section class="card">
+        <div id="notifs-feed-list" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="loading-spinner" style="padding:28px;">
+                <div class="spinner"></div>
+                <span>Loading your notifications...</span>
+            </div>
+        </div>
+    </section>
 </div>

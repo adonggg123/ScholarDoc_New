@@ -1,42 +1,47 @@
-<!-- ScholarDoc Student Web — Scholar Directory View -->
-<!-- Mirrors user_directory_screen.dart -->
-
-<!-- Header Banner -->
-<div class="card view-page-header">
-    <div class="view-page-header-content">
-        <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; flex-wrap: wrap; gap: 16px;">
+<div class="page-shell">
+    <!-- Directory Header & Search Bar -->
+    <section class="card" style="padding:18px 20px;">
+        <div class="card-header-row" style="margin-bottom:14px;">
             <div>
-                <div class="page-label">SCHOLAR DIRECTORY</div>
-                <div class="page-title">Campus Scholar Directory</div>
-                <div class="page-subtitle">Search and connect with fellow scholarship recipients across all university programs</div>
+                <h3 class="card-title">
+                    <i data-lucide="users" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                    Scholar Directory
+                    <span class="badge badge-navy" id="directory-count-badge">0 Scholars</span>
+                </h3>
+                <p class="card-subtitle">Verified USTP Oroquieta City Campus scholarship grantees (public directory view)</p>
             </div>
-            <div style="width: 48px; height: 48px; border-radius: var(--radius-xl); background: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; backdrop-filter: blur(8px);">
-                <i data-lucide="users" style="width: 24px; height: 24px; color: white;"></i>
+            <button type="button" class="btn btn-secondary btn-sm" id="directory-refresh-btn">
+                <i data-lucide="refresh-cw"></i> Refresh
+            </button>
+        </div>
+
+        <div class="grid-3">
+            <div class="form-group">
+                <label class="form-label" for="directory-search-input">Search Scholar</label>
+                <input type="search" id="directory-search-input" class="form-input" placeholder="Search by name, program, or grant...">
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="directory-program-filter">Degree Program</label>
+                <select id="directory-program-filter" class="form-select">
+                    <option value="">All Programs</option>
+                </select>
+            </div>
+            <div class="form-group">
+                <label class="form-label" for="directory-year-filter">Year Level</label>
+                <select id="directory-year-filter" class="form-select">
+                    <option value="">All Year Levels</option>
+                </select>
             </div>
         </div>
-    </div>
-</div>
+    </section>
 
-<!-- Search Input Field -->
-<div class="mb-lg">
-    <div class="form-control-icon">
-        <i data-lucide="search"></i>
-        <input type="text" class="form-control" id="search-input" placeholder="Search by scholar name, course, section, or scholarship..." style="height: 52px; font-size: 14.5px;">
-    </div>
-</div>
-
-<!-- Grid List of Scholars -->
-<div id="scholars-grid" class="grid-3 mb-lg">
-    <div class="spinner-container">
-        <div class="spinner"></div>
-    </div>
-</div>
-
-<!-- Empty State -->
-<div class="empty-state hidden" id="directory-empty">
-    <div style="width: 60px; height: 60px; border-radius: 50%; background: var(--primary-surface); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
-        <i data-lucide="search-x" style="width: 28px; height: 28px; color: var(--primary);"></i>
-    </div>
-    <h3>No Scholars Found</h3>
-    <p>No scholar matches your current search criteria. Try refining your keywords or search query.</p>
+    <!-- Scholar Cards Grid -->
+    <section id="directory-grid" class="grid-3">
+        <div class="card" style="grid-column:1 / -1;">
+            <div class="loading-spinner" style="padding:28px;">
+                <div class="spinner"></div>
+                <span>Loading campus scholars...</span>
+            </div>
+        </div>
+    </section>
 </div>

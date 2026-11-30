@@ -1,284 +1,415 @@
-// ScholarDoc Student Web — Home Dashboard View Logic
-// Mirrors home_screen.dart
+// ScholarDoc Student Web — Home View
+// Full Mobile App Parity (home_screen.dart):
+// Term-aware status reset, banner carousel (/api/banners?active=true), weekly calendar,
+// live Realtime announcements with AnnouncementDetailDialog + See All toggle.
+
+import {
+    getCurrentTerm,
+    syncActiveTerm,
+    evaluateSubmissionForTerm
+} from '../services/academic_term.js';
+import {
+    getStudentDisplayName,
+    getStudentNumber,
+    getStudentProfilePhoto,
+    getStudentCourse,
+    getStudentYear,
+    normalizeScholarshipName,
+    parseFirstName,
+    escapeHtml,
+    formatRelativeTime,
+    formatDateTime
+} from '../services/profile_sync.js';
 
 const sb = window.supabaseClient;
-const profile = window.currentStudentProfile || {
-    fullName: 'Jude Student',
-    studentId: '2024-00123',
-    scholarshipName: 'TES Scholarship',
-    status: 'Verified',
-    course: 'BS Information Technology',
-    year: '3rd Year',
-    submittedAt: new Date().toISOString()
-};
-const uid = window.currentStudentUid;
+const FALLBACK_BANNERS = [
+    'assets/Slide_image1.jpg',
+    'assets/Slide_image2.jpg',
+    'assets/slide_image3.jpg'
+];
 
-// ─── Dynamic Time Greeting ───
-function getGreeting() {
-    const hour = new Date().getHours();
-    if (hour < 12) return 'Good morning';
-    if (hour < 17) return 'Good afternoon';
-    return 'Good evening';
+let banners = [];
+let currentSlideIndex = 0;
+let carouselTimer = null;
+let announcements = [];
+let showAllAnnouncements = false;
+let announcementsChannel = null;
+
+// ─── Greeting & Profile Banner ──────────────────────────────────────────────
+function getTimeGreeting() {
+    const h = new Date().getHours();
+    if (h < 12) return 'Good Morning,';
+    if (h < 18) return 'Good Afternoon,';
+    return 'Good Evening,';
 }
 
-const greetingEl = document.getElementById('home-greeting');
-const nameEl = document.getElementById('home-name');
-const badgeContainer = document.getElementById('home-badge-container');
-const avatarEl = document.getElementById('home-avatar');
+function renderStudentOverview() {
+    const profile = window.currentStudentProfile;
+    if (!profile) return;
 
-if (greetingEl) greetingEl.textContent = getGreeting().toUpperCase();
+    const term = getCurrentTerm();
+    const evalRes = evaluateSubmissionForTerm(profile, term);
+    const fullName = getStudentDisplayName(profile);
+    const firstName = parseFirstName(fullName);
+    const studentNo = getStudentNumber(profile);
+    const course = getStudentCourse(profile);
+    const year = getStudentYear(profile);
+    const scholarship = normalizeScholarshipName(profile.scholarship_name || profile.scholarshipName);
+    const photoUrl = getStudentProfilePhoto(profile);
 
-const currentProf = window.currentStudentProfile || profile;
-if (currentProf) {
-    const firstName = (currentProf.fullName || 'Student').split(' ')[0];
-    if (nameEl) nameEl.textContent = `${firstName}!`;
+    const greetingEl = document.getElementById('home-greeting');
+    const nameEl = document.getElementById('home-student-name');
+    const avatarEl = document.getElementById('home-avatar');
+    const programPill = document.getElementById('home-program-pill');
+    const statusBadge = document.getElementById('home-status-badge');
 
-    // Verification badge
-    const status = currentProf.status || 'No Submission Yet';
-    let badgeClass = 'badge-pending', badgeIcon = 'clock', badgeText = 'No Submission Yet';
-    if (status === 'Verified' || status === 'Approved') {
-        badgeClass = 'badge-success'; badgeIcon = 'badge-check'; badgeText = 'Verified Scholar';
-    } else if (status === 'Submitted' || status === 'Pending') {
-        badgeClass = 'badge-pending'; badgeIcon = 'hourglass'; badgeText = 'Submitted (Pending Review)';
-    } else if (status === 'Rejected' || status === 'Needs Correction') {
-        badgeClass = 'badge-danger'; badgeIcon = 'alert-triangle'; badgeText = 'Needs Correction';
+    if (greetingEl) greetingEl.textContent = getTimeGreeting();
+    if (nameEl) nameEl.textContent = firstName;
+    if (avatarEl) {
+        avatarEl.innerHTML = photoUrl
+            ? `<img src="${escapeHtml(photoUrl)}" alt="${escapeHtml(firstName)}">`
+            : `<span>${escapeHtml(firstName.charAt(0).toUpperCase() || 'S')}</span>`;
+    }
+    if (programPill) {
+        programPill.innerHTML = `<i data-lucide="graduation-cap" style="width:12px;height:12px;"></i><span>${escapeHtml(course)} • ${escapeHtml(year)}</span>`;
     }
 
-    if (badgeContainer) {
-        badgeContainer.innerHTML = `
-            <span class="badge ${badgeClass}">
-                <i data-lucide="${badgeIcon}"></i> ${badgeText}
-            </span>
-        `;
+    // Term-aware status computation (mirrors home_screen.dart semester reset)
+    const rawStatus = String(profile.status || '').trim().toLowerCase();
+    const needsResub = profile.requiresResubmission === true;
+    let heroLabel = 'NO SUBMISSION YET';
+    let heroClass = 'hero-pill';
+    let cardBadgeText = 'No Submission Yet';
+    let cardBadgeClass = 'badge badge-neutral';
+
+    if (evalRes.hasSubmittedForTerm) {
+        if (needsResub || rawStatus.includes('correction') || rawStatus.includes('revision') || rawStatus.includes('action')) {
+            heroLabel = 'NEEDS CORRECTION';
+            heroClass = 'hero-pill hero-pill-warning';
+            cardBadgeText = 'Needs Correction';
+            cardBadgeClass = 'badge badge-warning';
+        } else if (rawStatus.includes('reject') || rawStatus.includes('denied')) {
+            heroLabel = 'SUBMISSION DENIED';
+            heroClass = 'hero-pill hero-pill-warning';
+            cardBadgeText = 'Denied';
+            cardBadgeClass = 'badge badge-error';
+        } else if (rawStatus.includes('verif') || rawStatus.includes('approv')) {
+            heroLabel = 'VERIFIED SCHOLAR';
+            heroClass = 'hero-pill hero-pill-verified';
+            cardBadgeText = 'Verified';
+            cardBadgeClass = 'badge badge-success';
+        } else {
+            heroLabel = 'PENDING APPROVAL';
+            heroClass = 'hero-pill hero-pill-pending';
+            cardBadgeText = 'Under Evaluation';
+            cardBadgeClass = 'badge badge-info';
+        }
     }
 
-    // Avatar
-    const photoUrl = currentProf.profilePictureUrl;
-    if (photoUrl && avatarEl) {
-        avatarEl.innerHTML = `<img src="${photoUrl}" alt="Avatar" style="width: 100%; height: 100%; object-fit: cover;">`;
-    }
-}
-
-// ─── Scholarship Status Card ───
-function renderStatusCard() {
-    const card = document.getElementById('scholarship-status-card');
-    if (!card) return;
-
-    const prof = window.currentStudentProfile || profile;
-    const scholarshipName = prof?.scholarshipName || 'TES Scholarship Program';
-    const status = prof?.status || 'No Submission Yet';
-    const submittedDate = prof?.submittedAt 
-        ? new Date(prof.submittedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-        : 'Awaiting Document Upload';
-
-    let badgeClass = 'badge-pending', statusIcon = 'clock';
-    if (status === 'Verified' || status === 'Approved') {
-        badgeClass = 'badge-success'; statusIcon = 'badge-check';
-    } else if (status === 'Submitted' || status === 'Pending') {
-        badgeClass = 'badge-pending'; statusIcon = 'hourglass';
-    } else if (status === 'Rejected' || status === 'Needs Correction') {
-        badgeClass = 'badge-danger'; statusIcon = 'alert-triangle';
+    if (statusBadge) {
+        statusBadge.className = heroClass;
+        statusBadge.innerHTML = `<i data-lucide="shield-check" style="width:12px;height:12px;"></i><span>${heroLabel}</span>`;
     }
 
-    card.innerHTML = `
-        <div style="padding: 20px 22px; border-bottom: 1px solid var(--border);">
-            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;">
-                <div>
-                    <div style="font-size: 10px; font-weight: 800; color: var(--text-tertiary); letter-spacing: 1.2px; text-transform: uppercase;">SCHOLARSHIP PROGRAM</div>
-                    <div style="font-family: 'Outfit', sans-serif; font-size: 17px; font-weight: 800; color: var(--primary); margin-top: 3px; letter-spacing: -0.2px;">${scholarshipName}</div>
-                </div>
-                <span class="badge ${badgeClass}">
-                    <i data-lucide="${statusIcon}"></i> ${status}
-                </span>
-            </div>
-        </div>
-        <div style="padding: 16px 22px; display: flex; align-items: center; justify-content: space-between; background: var(--bg-alt);">
-            <div style="display: flex; align-items: center; gap: 10px;">
-                <i data-lucide="clock" style="width: 15px; height: 15px; color: var(--text-tertiary);"></i>
-                <span style="font-size: 12px; color: var(--text-secondary);">Last Synced</span>
-            </div>
-            <span style="font-size: 12.5px; font-weight: 700; color: var(--text-primary);">${submittedDate}</span>
-        </div>
-    `;
-    
+    // Scholarship Card
+    const termChip = document.getElementById('home-term-chip');
+    const schNameEl = document.getElementById('home-scholarship-name');
+    const termStatusPill = document.getElementById('home-term-status-pill');
+    const syncLabel = document.getElementById('home-sync-label');
+    const syncValue = document.getElementById('home-sync-value');
+    const studentNoEl = document.getElementById('home-card-student-no');
+    const actionBtn = document.getElementById('home-card-action-btn');
+
+    if (termChip) termChip.innerHTML = `<i data-lucide="calendar" style="width:12px;height:12px;"></i> ${escapeHtml(term.displayString)}`;
+    if (schNameEl) schNameEl.textContent = `${scholarship} Scholarship Program`;
+    if (termStatusPill) {
+        termStatusPill.className = cardBadgeClass;
+        termStatusPill.textContent = cardBadgeText;
+    }
+    if (studentNoEl) studentNoEl.textContent = studentNo || '—';
+
+    if (evalRes.hasSubmittedForTerm) {
+        const dt = formatDateTime(evalRes.submittedAt || profile.updatedAt || profile.updated_at);
+        if (syncLabel) syncLabel.textContent = 'LAST SYNCHRONIZED';
+        if (syncValue) syncValue.textContent = dt.full;
+        if (actionBtn) actionBtn.innerHTML = 'View Tracking <i data-lucide="arrow-right"></i>';
+    } else {
+        if (syncLabel) syncLabel.textContent = 'CURRENT CYCLE';
+        if (syncValue) syncValue.textContent = `Awaiting ${term.semester} Upload`;
+        if (actionBtn) actionBtn.innerHTML = 'Submit Now <i data-lucide="upload-cloud"></i>';
+    }
+
     if (window.lucide) window.lucide.createIcons();
 }
 
-document.getElementById('status-loading')?.remove();
-renderStatusCard();
+// ─── Weekly Calendar ────────────────────────────────────────────────────────
+function renderWeeklyCalendar() {
+    const now = new Date();
+    const startOfWeek = new Date(now);
+    startOfWeek.setDate(now.getDate() - now.getDay()); // Sunday
+    const endOfWeek = new Date(startOfWeek);
+    endOfWeek.setDate(startOfWeek.getDate() + 6);
 
-// ─── Calendar Week Strip ───
-function renderCalendar() {
-    const container = document.getElementById('calendar-days');
-    const monthEl = document.getElementById('calendar-month');
-    if (!container) return;
+    const monthYearEl = document.getElementById('calendar-month-year');
+    const weekRangeEl = document.getElementById('calendar-week-range');
+    const todayFullEl = document.getElementById('calendar-today-full');
+    const gridEl = document.getElementById('calendar-week-grid');
 
-    const today = new Date();
-    const dayOfWeek = today.getDay(); // 0 = Sun
-    const startOfWeek = new Date(today);
-    startOfWeek.setDate(today.getDate() - dayOfWeek);
+    if (monthYearEl) {
+        monthYearEl.textContent = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    }
+    if (weekRangeEl) {
+        const sFmt = startOfWeek.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const eFmt = endOfWeek.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        weekRangeEl.textContent = `${sFmt} – ${eFmt}`;
+    }
+    if (todayFullEl) {
+        todayFullEl.textContent = `Today — ${now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}`;
+    }
 
-    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-
-    if (monthEl) monthEl.textContent = `${months[today.getMonth()]} ${today.getFullYear()}`;
-
-    container.innerHTML = '';
-    for (let i = 0; i < 7; i++) {
-        const day = new Date(startOfWeek);
-        day.setDate(startOfWeek.getDate() + i);
-        const isToday = day.toDateString() === today.toDateString();
-
-        const el = document.createElement('div');
-        el.className = `calendar-day ${isToday ? 'today' : ''}`;
-        el.innerHTML = `
-            <span class="calendar-day-name">${dayNames[i]}</span>
-            <span class="calendar-day-num">${day.getDate()}</span>
-            ${isToday ? '<div style="width: 4px; height: 4px; border-radius: 50%; background: var(--gold); margin-top: 2px;"></div>' : ''}
-        `;
-        container.appendChild(el);
+    if (gridEl) {
+        const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+        const cells = [];
+        for (let i = 0; i < 7; i++) {
+            const d = new Date(startOfWeek);
+            d.setDate(startOfWeek.getDate() + i);
+            const isToday = d.toDateString() === now.toDateString();
+            cells.push(`
+                <div class="week-day-cell ${isToday ? 'today' : ''}">
+                    <span class="week-day-name">${dayNames[i]}</span>
+                    <span class="week-day-num">${d.getDate()}</span>
+                </div>
+            `);
+        }
+        gridEl.innerHTML = cells.join('');
     }
 }
 
-renderCalendar();
-
-// ─── Carousel Banner ───
-let currentSlide = 0;
-let totalSlides = 3;
-const track = document.getElementById('carousel-track');
-const dotsContainer = document.getElementById('carousel-dots');
-
-function goToSlide(index) {
-    if (totalSlides <= 0) return;
-    currentSlide = (index + totalSlides) % totalSlides;
-    if (track) track.style.transform = `translateX(-${currentSlide * 100}%)`;
-    const dots = document.querySelectorAll('.carousel-dot');
-    dots.forEach((dot, i) => {
-        dot.style.opacity = i === currentSlide ? '1' : '0.4';
-        dot.classList.toggle('active', i === currentSlide);
-    });
+// ─── System Banner Carousel (/api/banners?active=true) ──────────────────────
+function normalizeBannerUrl(item) {
+    const raw = typeof item === 'string' ? item : (item?.url || item?.imageUrl || item?.image_url || item?.path || '');
+    if (!raw) return '';
+    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
+    if (raw.startsWith('/student_web/')) return raw.replace('/student_web/', '');
+    if (raw.startsWith('/')) return raw;
+    return raw;
 }
 
-function wireUpDots() {
-    const dots = document.querySelectorAll('.carousel-dot');
-    dots.forEach(dot => {
-        dot.addEventListener('click', () => goToSlide(parseInt(dot.dataset.index, 10)));
-    });
-}
-
-wireUpDots();
-
-// Auto-advance carousel
-setInterval(() => {
-    if (totalSlides > 1) {
-        goToSlide((currentSlide + 1) % totalSlides);
-    }
-}, 5000);
-
-// Dynamic Banners Synchronization from Super Admin Appearance
-async function syncDynamicBanners() {
+async function loadBanners() {
+    let urls = [];
     try {
         const res = await fetch('/api/banners?active=true');
-        if (!res.ok) return;
-        const data = await res.json();
-        const banners = data.banners;
-        if (!Array.isArray(banners) || banners.length === 0) return;
-
-        totalSlides = banners.length;
-        if (track) {
-            track.innerHTML = banners.map((b, idx) => `
-                <div style="min-width: 100%; height: 100%; position: relative; overflow: hidden; flex-shrink: 0; background: #000;">
-                    <img src="${b.imageUrl}" alt="Banner ${idx + 1}" style="width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0;" onerror="this.onerror=null; this.src='assets/Slide_image1.jpg';">
-                </div>
-            `).join('');
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data?.banners) && data.banners.length > 0) {
+                urls = data.banners.map(normalizeBannerUrl).filter(Boolean);
+            }
         }
+    } catch (_) {}
 
-        if (dotsContainer) {
-            dotsContainer.innerHTML = banners.map((_, idx) => `
-                <div class="carousel-dot ${idx === 0 ? 'active' : ''}" data-index="${idx}" style="width: 8px; height: 8px; border-radius: 50%; background: white; opacity: ${idx === 0 ? '1' : '0.4'}; cursor: pointer; transition: all 0.3s;"></div>
-            `).join('');
-            wireUpDots();
-        }
-
-        currentSlide = 0;
-        goToSlide(0);
-    } catch (_) { }
+    banners = urls.length > 0 ? urls : [...FALLBACK_BANNERS];
+    currentSlideIndex = 0;
+    renderBannerCarousel();
+    resetCarouselTimer();
 }
 
-syncDynamicBanners();
+function renderBannerCarousel() {
+    const slidesEl = document.getElementById('home-banner-slides');
+    const dotsEl = document.getElementById('home-carousel-dots');
+    if (!slidesEl || !dotsEl) return;
 
-// ─── Announcements Feed ───
+    slidesEl.innerHTML = banners.map((src, idx) => `
+        <div class="banner-slide ${idx === currentSlideIndex ? 'active' : ''}">
+            <img src="${escapeHtml(src)}" alt="Campus Banner ${idx + 1}"
+                 onerror="this.onerror=null;this.src='${FALLBACK_BANNERS[idx % FALLBACK_BANNERS.length]}'">
+        </div>
+    `).join('');
+
+    dotsEl.innerHTML = banners.map((_, idx) => `
+        <button class="carousel-dot ${idx === currentSlideIndex ? 'active' : ''}"
+                data-slide="${idx}" type="button" aria-label="Slide ${idx + 1}"></button>
+    `).join('');
+
+    dotsEl.querySelectorAll('.carousel-dot').forEach((dot) => {
+        dot.addEventListener('click', () => {
+            currentSlideIndex = Number(dot.dataset.slide) || 0;
+            updateCarouselActive();
+            resetCarouselTimer();
+        });
+    });
+}
+
+function updateCarouselActive() {
+    const slides = document.querySelectorAll('#home-banner-slides .banner-slide');
+    const dots = document.querySelectorAll('#home-carousel-dots .carousel-dot');
+    slides.forEach((s, i) => s.classList.toggle('active', i === currentSlideIndex));
+    dots.forEach((d, i) => d.classList.toggle('active', i === currentSlideIndex));
+}
+
+function goToSlide(delta) {
+    if (!banners.length) return;
+    currentSlideIndex = (currentSlideIndex + delta + banners.length) % banners.length;
+    updateCarouselActive();
+    resetCarouselTimer();
+}
+
+function resetCarouselTimer() {
+    if (carouselTimer) clearInterval(carouselTimer);
+    if (banners.length <= 1) return;
+    carouselTimer = setInterval(() => goToSlide(1), 5000);
+}
+
+// ─── Real-Time Announcements ────────────────────────────────────────────────
 async function loadAnnouncements() {
-    const container = document.getElementById('announcements-list');
-    if (!container) return;
-
+    if (!sb) return;
     try {
-        let items = [];
-        if (sb) {
-            const { data, error } = await sb
-                .from('announcements')
-                .select()
-                .eq('isActive', true)
-                .order('createdAt', { ascending: false })
-                .limit(4);
-            if (!error && data && data.length > 0) items = data;
-        }
-
-        if (items.length === 0) {
-            items = [
-                {
-                    type: 'Update',
-                    title: '1st Semester TES Grant Billing Verification Ongoing',
-                    content: 'Please ensure your Savings Account number and uploaded ID back cards are clear and up to date for billing review.',
-                    createdAt: new Date().toISOString()
-                },
-                {
-                    type: 'Deadline',
-                    title: 'Final Document Submission Deadline for 2026 Scholars',
-                    content: 'All scholars must complete their requirement submissions and digital signatures before the end of the month.',
-                    createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
-                }
-            ];
-        }
-
-        container.innerHTML = items.map(a => {
-            let badgeClass = 'badge-info', typeIcon = 'bell-ring';
-            if (a.type === 'Deadline') { badgeClass = 'badge-danger'; typeIcon = 'calendar-range'; }
-            if (a.type === 'Update') { badgeClass = 'badge-success'; typeIcon = 'bell-ring'; }
-
-            const date = a.createdAt ? new Date(a.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
-
-            return `
-                <div class="card" style="margin-bottom: 12px; cursor: pointer; transition: all 0.2s ease;" onclick="this.querySelector('.announcement-content').classList.toggle('hidden')">
-                    <div class="card-body" style="padding: 16px 20px;">
-                        <div style="display: flex; align-items: flex-start; gap: 14px;">
-                            <div style="width: 38px; height: 38px; border-radius: var(--radius-lg); background: var(--bg-alt); border: 1.5px solid var(--border); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-                                <i data-lucide="${typeIcon}" style="width: 17px; height: 17px; color: var(--primary);"></i>
-                            </div>
-                            <div style="flex: 1; min-width: 0;">
-                                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                                    <span class="badge ${badgeClass}" style="padding: 2px 8px; font-size: 9.5px;">${a.type || 'General'}</span>
-                                    <span style="font-size: 11px; color: var(--text-tertiary);">•</span>
-                                    <span style="font-size: 11.5px; color: var(--text-secondary); font-weight: 500;">${date}</span>
-                                </div>
-                                <div style="font-family: 'Outfit', sans-serif; font-size: 14px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.1px;">${a.title || ''}</div>
-                                <div class="announcement-content hidden" style="font-size: 13px; color: var(--text-secondary); line-height: 1.6; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border);">${a.content || ''}</div>
-                            </div>
-                            <i data-lucide="chevron-down" style="width: 16px; height: 16px; color: var(--text-tertiary); flex-shrink: 0; margin-top: 2px;"></i>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-
-        if (window.lucide) window.lucide.createIcons();
-
+        const { data, error } = await sb
+            .from('announcements')
+            .select('*')
+            .eq('isActive', true)
+            .order('createdAt', { ascending: false });
+        if (error) throw error;
+        announcements = Array.isArray(data) ? data : [];
     } catch (err) {
-        console.error('Error loading announcements:', err);
+        console.warn('[Home announcements]', err?.message || err);
+        announcements = [];
     }
+    renderAnnouncements();
 }
 
-loadAnnouncements();
+function renderAnnouncements() {
+    const listEl = document.getElementById('home-announcements-list');
+    const toggleBtn = document.getElementById('home-toggle-all-announcements');
+    if (!listEl) return;
 
-// Re-initialize Lucide icons
-if (window.lucide) window.lucide.createIcons();
+    if (announcements.length === 0) {
+        toggleBtn?.classList.add('hidden');
+        listEl.innerHTML = `
+            <div class="empty-state" style="padding:32px 16px;">
+                <div class="empty-state-icon"><i data-lucide="megaphone"></i></div>
+                <h3>No Active Announcements</h3>
+                <p>Official scholarship updates and deadlines posted by the Scholarship Office will appear here automatically.</p>
+            </div>
+        `;
+        if (window.lucide) window.lucide.createIcons();
+        return;
+    }
+
+    if (toggleBtn) {
+        toggleBtn.classList.toggle('hidden', announcements.length <= 4);
+        toggleBtn.textContent = showAllAnnouncements ? 'Show Less' : `See All (${announcements.length})`;
+    }
+
+    const visible = showAllAnnouncements ? announcements : announcements.slice(0, 4);
+
+    listEl.innerHTML = visible.map((ann) => {
+        const rawType = String(ann.type || 'General');
+        const lower = rawType.toLowerCase();
+        const badgeCls = lower === 'deadline' ? 'badge-error' : lower === 'update' ? 'badge-success' : 'badge-neutral';
+        const rawContent = String(ann.content || ann.message || '');
+        const deadlineMatch = rawContent.match(/\[Deadline:\s*([^\]]+)\]/i);
+        const cleanSnippet = rawContent.replace(/\[Deadline:[^\]]+\]/gi, '').trim();
+
+        return `
+            <article class="announcement-card" data-ann-id="${escapeHtml(ann.id)}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px;">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <span class="badge ${badgeCls}">${escapeHtml(rawType)}</span>
+                        ${deadlineMatch ? `<span class="badge badge-error"><i data-lucide="calendar-clock"></i> ${escapeHtml(deadlineMatch[1].trim())}</span>` : ''}
+                    </div>
+                    <span style="font-size:11.5px;color:var(--text-secondary);font-weight:500;">
+                        ${escapeHtml(formatRelativeTime(ann.createdAt || ann.created_at))}
+                    </span>
+                </div>
+                <h4 style="margin:0 0 4px 0;font-size:14.5px;font-weight:700;color:var(--text-primary);">
+                    ${escapeHtml(ann.title || 'Announcement')}
+                </h4>
+                <p style="margin:0;font-size:12.5px;color:var(--text-secondary);line-height:1.5;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">
+                    ${escapeHtml(cleanSnippet)}
+                </p>
+                <div style="margin-top:8px;display:flex;align-items:center;justify-content:flex-end;">
+                    <span style="font-size:11.5px;font-weight:700;color:var(--primary-color);display:inline-flex;align-items:center;gap:4px;">
+                        View Full Details <i data-lucide="chevron-right" style="width:13px;height:13px;"></i>
+                    </span>
+                </div>
+            </article>
+        `;
+    }).join('');
+
+    listEl.querySelectorAll('.announcement-card').forEach((card) => {
+        card.addEventListener('click', () => {
+            const ann = announcements.find((a) => String(a.id) === String(card.dataset.annId));
+            if (ann) window.openAnnouncementDetail?.(ann);
+        });
+    });
+
+    if (window.lucide) window.lucide.createIcons();
+}
+
+function subscribeAnnouncements() {
+    if (!sb) return;
+    announcementsChannel = sb
+        .channel(`home-announcements-${Date.now()}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'announcements' }, () => {
+            loadAnnouncements();
+        })
+        .subscribe();
+}
+
+// ─── Event Wiring ───────────────────────────────────────────────────────────
+document.getElementById('home-avatar')?.addEventListener('click', () => window.loadView?.('profile'));
+document.getElementById('home-hero-submit-btn')?.addEventListener('click', () => window.loadView?.('submit'));
+
+document.querySelectorAll('.quick-action-card[data-nav]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+        const dest = btn.dataset.nav;
+        if (dest) window.loadView?.(dest);
+    });
+});
+
+document.getElementById('home-scholarship-card')?.addEventListener('click', (e) => {
+    if (e.target.closest('#home-card-action-btn')) {
+        const evalRes = evaluateSubmissionForTerm(window.currentStudentProfile, getCurrentTerm());
+        window.loadView?.(evalRes.hasSubmittedForTerm ? 'status' : 'submit');
+        return;
+    }
+    window.loadView?.('status');
+});
+
+document.getElementById('carousel-prev-btn')?.addEventListener('click', () => goToSlide(-1));
+document.getElementById('carousel-next-btn')?.addEventListener('click', () => goToSlide(1));
+
+document.getElementById('home-toggle-all-announcements')?.addEventListener('click', () => {
+    showAllAnnouncements = !showAllAnnouncements;
+    renderAnnouncements();
+});
+
+document.getElementById('home-refresh-btn')?.addEventListener('click', async () => {
+    await window.refreshStudentProfile?.();
+    await syncActiveTerm({ supabaseClient: sb, studentUid: window.currentStudentUid });
+    renderStudentOverview();
+    await Promise.all([loadBanners(), loadAnnouncements()]);
+    window.showToast?.('Refreshed', 'Home dashboard is up to date.', 'success');
+});
+
+const onProfileUpdated = () => renderStudentOverview();
+window.addEventListener('scholardoc:profile-updated', onProfileUpdated);
+
+window.registerViewCleanup?.(() => {
+    if (carouselTimer) {
+        clearInterval(carouselTimer);
+        carouselTimer = null;
+    }
+    if (announcementsChannel && sb) {
+        try { sb.removeChannel(announcementsChannel); } catch (_) {}
+        announcementsChannel = null;
+    }
+    window.removeEventListener('scholardoc:profile-updated', onProfileUpdated);
+});
+
+// ─── Init ───────────────────────────────────────────────────────────────────
+renderStudentOverview();
+renderWeeklyCalendar();
+loadBanners();
+loadAnnouncements();
+subscribeAnnouncements();

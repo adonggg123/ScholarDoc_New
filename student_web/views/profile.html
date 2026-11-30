@@ -1,331 +1,318 @@
-<!-- ScholarDoc Student Web — Profile Management View -->
-<!-- Mirrors lib/screens/profile/profile_screen.dart -->
-
-<!-- Executive Profile Hero Header -->
-<div class="card view-page-header" style="margin-bottom: 18px; position: relative; overflow: hidden; border-radius: 0;">
-    <div style="position: absolute; bottom: 0; left: 0; right: 0; height: 3.5px; background: var(--gradient-accent);"></div>
-    <div style="padding: 22px 20px 20px; position: relative; z-index: 2;">
-        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px;">
-            <span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18); font-size: 10.5px; font-weight: 800; letter-spacing: 0.8px; color: white;">
-                <i data-lucide="shield-check" style="width: 13px; height: 13px; color: var(--gold);"></i>
-                SCHOLAR PROFILE
-            </span>
-            <button type="button" id="refresh-profile-btn" title="Sync latest profile record" style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 10px; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18); color: white; font-size: 11.5px; font-weight: 700; cursor: pointer;">
-                <i data-lucide="refresh-cw" style="width: 13px; height: 13px; color: var(--gold);"></i>
-                Sync
+<div class="page-shell">
+    <!-- Unsaved Changes Floating Banner -->
+    <div id="profile-unsaved-banner" class="hidden"
+        style="padding:12px 18px;border-radius:14px;background:rgba(245,158,11,0.14);border:1.5px solid rgba(245,158,11,0.45);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:20;backdrop-filter:blur(8px);">
+        <div style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:700;color:#B45309;">
+            <i data-lucide="alert-circle" style="width:17px;height:17px;"></i>
+            <span id="profile-unsaved-count">You have unsaved profile changes.</span>
+        </div>
+        <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-discard-all">
+                <i data-lucide="rotate-ccw"></i> Discard
+            </button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-save-all-top">
+                <i data-lucide="save"></i> Save All Changes
             </button>
         </div>
+    </div>
 
-        <!-- Identity Section: Avatar on left, Name & Course beside it -->
-        <div style="display: flex; align-items: center; gap: 16px;">
-            <!-- Avatar with Camera Trigger -->
-            <div style="position: relative; flex-shrink: 0; display: inline-block; cursor: pointer;" id="avatar-upload-trigger" title="Click to upload profile photo">
-                <div style="width: 76px; height: 76px; border-radius: 50%; border: 3px solid var(--gold); overflow: hidden; background: rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);" id="profile-avatar-lg">
-                    <i data-lucide="user" style="color: white; width: 36px; height: 36px;"></i>
+    <!-- Profile Hero Header Card -->
+    <section class="hero-banner">
+        <div class="hero-left">
+            <div style="position:relative;">
+                <div class="hero-avatar" id="profile-avatar-lg" style="width:74px;height:74px;font-size:26px;" title="Click camera to update photo">
+                    <span id="profile-avatar-initial">S</span>
                 </div>
-                <div style="position: absolute; bottom: 0; right: 0; width: 26px; height: 26px; border-radius: 50%; background: var(--gold); display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); border: 2px solid var(--primary);">
-                    <i data-lucide="camera" style="width: 13px; height: 13px; color: var(--primary);" id="camera-icon"></i>
-                </div>
-                <input type="file" id="avatar-file-input" accept="image/*" style="display: none;">
+                <button type="button" id="btn-change-avatar" title="Change Profile Photo"
+                    style="position:absolute;right:-3px;bottom:-3px;width:28px;height:28px;border-radius:50%;border:2px solid #0F3260;background:#FBC02D;color:#0A1E3F;display:flex;align-items:center;justify-content:center;cursor:pointer;">
+                    <i data-lucide="camera" style="width:14px;height:14px;"></i>
+                </button>
+                <input type="file" id="input-avatar-file" accept="image/jpeg,image/png,image/webp,image/gif" class="hidden">
             </div>
-
-            <!-- Student Name and Degree Program beside Avatar -->
-            <div style="flex: 1; min-width: 0; text-align: left;">
-                <div style="font-family: 'Outfit', sans-serif; font-size: 19px; font-weight: 900; color: white; letter-spacing: -0.3px; line-height: 1.25; word-break: break-word;" id="profile-fullname">Student Scholar</div>
-                <div style="margin-top: 4px; font-size: 12.5px; color: rgba(255,255,255,0.85); font-weight: 500; line-height: 1.35; word-break: break-word;" id="profile-course-year">Degree Program • Year Level</div>
+            <div>
+                <h2 class="hero-name" id="profile-fullname" style="margin-bottom:4px;">Loading...</h2>
+                <div id="profile-course-year" style="font-size:13px;color:rgba(255,255,255,0.85);margin-bottom:8px;">—</div>
+                <div class="hero-badges">
+                    <span class="hero-pill" id="profile-id-pill" style="cursor:pointer;" title="Click to copy Student ID">
+                        <i data-lucide="copy" style="width:11px;height:11px;"></i>
+                        <span id="profile-id-text">ID: —</span>
+                    </span>
+                    <span class="hero-pill" id="profile-scholarship-badge">TES</span>
+                    <span class="hero-pill hero-pill-verified" id="profile-status-badge">Scholar</span>
+                </div>
             </div>
         </div>
-
-        <!-- Badges Strip -->
-        <div style="margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 8px;">
-            <button type="button" id="copy-student-id-btn" title="Copy Student ID" style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.24); color: white; font-size: 11px; font-weight: 700; cursor: pointer;">
-                <i data-lucide="badge-check" style="width: 13px; height: 13px; color: var(--gold);"></i>
-                <span id="profile-id-pill">ID: —</span>
-                <i data-lucide="copy" style="width: 11px; height: 11px; opacity: 0.75;"></i>
+        <div class="hero-right">
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-toggle-all-sections"
+                style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.25);color:#fff;">
+                <i data-lucide="chevrons-up-down"></i> <span id="toggle-all-label">Expand All</span>
             </button>
-            <span class="badge" style="background: rgba(251,192,45,0.22); border: 1.5px solid rgba(251,192,45,0.45); color: var(--gold); font-size: 11px; padding: 5px 12px; backdrop-filter: blur(8px);" id="profile-scholarship-badge">
-                TES
-            </span>
-            <span class="badge" style="background: rgba(56,189,248,0.18); border: 1.5px solid rgba(56,189,248,0.45); color: #7DD3FC; font-size: 11px; padding: 5px 12px;" id="profile-status-badge">
-                Active Scholar
-            </span>
+            <button type="button" class="btn btn-secondary btn-sm" id="refresh-profile-btn"
+                style="background:rgba(255,255,255,0.14);border-color:rgba(255,255,255,0.25);color:#fff;">
+                <i data-lucide="refresh-cw"></i> Sync
+            </button>
         </div>
-    </div>
-</div>
+    </section>
 
-<!-- Quick Overview Strip -->
-<div class="card mb-md" style="border-radius: var(--radius-xl);">
-    <div class="card-body" style="padding: 14px 18px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: center;">
-        <div style="border-right: 1px solid var(--border); padding-right: 8px;">
-            <div style="font-size: 10px; font-weight: 800; letter-spacing: 0.6px; color: var(--text-tertiary);">GRANT</div>
-            <div style="font-family: 'Outfit', sans-serif; font-size: 13px; font-weight: 800; color: var(--text-primary); margin-top: 2px;" id="summary-grant">TES</div>
+    <!-- Summary Strip -->
+    <section class="grid-3">
+        <div class="card" style="padding:14px 16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Scholarship Grant</div>
+            <div id="summary-grant" style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:3px;">TES</div>
         </div>
-        <div style="border-right: 1px solid var(--border); padding-right: 8px;">
-            <div style="font-size: 10px; font-weight: 800; letter-spacing: 0.6px; color: var(--text-tertiary);">YEAR &amp; BLOCK</div>
-            <div style="font-family: 'Outfit', sans-serif; font-size: 13px; font-weight: 800; color: var(--text-primary); margin-top: 2px;" id="summary-year-section">—</div>
+        <div class="card" style="padding:14px 16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Year &amp; Section</div>
+            <div id="summary-year-section" style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:3px;">—</div>
         </div>
-        <div>
-            <div style="font-size: 10px; font-weight: 800; letter-spacing: 0.6px; color: var(--text-tertiary);">DISBURSEMENT</div>
-            <div style="font-family: 'Outfit', sans-serif; font-size: 13px; font-weight: 800; color: var(--text-primary); margin-top: 2px;" id="summary-disbursement">SA Not Set</div>
+        <div class="card" style="padding:14px 16px;">
+            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-secondary);">Disbursement Account</div>
+            <div id="summary-disbursement" style="font-size:15px;font-weight:800;color:var(--text-primary);margin-top:3px;">—</div>
         </div>
-    </div>
-</div>
+    </section>
 
-<!-- SECTION GROUP 1: IDENTITY & CONTACT -->
-<div class="section-header" style="margin-top: 22px;">
-    <i data-lucide="shield-check" style="width: 14px; height: 14px; color: var(--primary);"></i>
-    IDENTITY &amp; CONTACT DETAILS
-</div>
-
-<div class="collapsible open mb-md" id="section-personal">
-    <div class="collapsible-header" onclick="toggleSection('personal')">
-        <div class="collapsible-icon"><i data-lucide="user"></i></div>
-        <div class="collapsible-info">
-            <h3>Personal Information</h3>
-            <p id="personal-subtitle">Manage your full name, contact &amp; class section</p>
-        </div>
-        <button type="button" onclick="event.stopPropagation(); focusSection('personal', 'input-fullname')" style="padding: 5px 10px; border-radius: 8px; background: var(--primary-surface); color: var(--primary); font-size: 11px; font-weight: 800; margin-right: 8px;">
-            Edit
-        </button>
-        <div class="collapsible-chevron"><i data-lucide="chevron-down"></i></div>
-    </div>
-    <div class="collapsible-body">
-        <div class="form-group mb-md">
-            <label class="form-label">Full Name *</label>
-            <div class="form-control-icon">
-                <i data-lucide="user"></i>
-                <input type="text" class="form-control" id="input-fullname" placeholder="LAST NAME, FIRST NAME M.I.">
+    <!-- Section 1: Personal Information -->
+    <section class="accordion-card open" id="section-personal">
+        <div class="accordion-header" data-toggle-section="personal">
+            <div style="display:flex;align-items:center;gap:12px;">
+                <div style="width:38px;height:38px;border-radius:10px;background:rgba(15,50,96,0.1);color:var(--primary-color);display:flex;align-items:center;justify-content:center;">
+                    <i data-lucide="user-round"></i>
+                </div>
+                <div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <strong style="font-size:14.5px;">Personal Information</strong>
+                        <span class="badge badge-warning hidden" id="unsaved-pill-personal">Unsaved</span>
+                    </div>
+                    <div id="personal-subtitle" style="font-size:12px;color:var(--text-secondary);">Contact &amp; identity details</div>
+                </div>
             </div>
+            <i data-lucide="chevron-down" class="accordion-chevron"></i>
         </div>
-
-        <div class="grid-2 mb-md">
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Gender</label>
-                <div class="form-control-icon">
-                    <i data-lucide="user-check"></i>
-                    <select class="form-control" id="input-gender">
+        <div class="accordion-body">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="input-fullname">Full Name</label>
+                    <input type="text" id="input-fullname" class="form-input" placeholder="LASTNAME, FIRSTNAME MIDDLENAME">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-gender">Gender</label>
+                    <select id="input-gender" class="form-select">
                         <option value="Male">Male</option>
                         <option value="Female">Female</option>
                         <option value="Prefer not to say">Prefer not to say</option>
                     </select>
                 </div>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Birthdate</label>
-                <div class="form-control-icon">
-                    <i data-lucide="calendar"></i>
-                    <input type="date" class="form-control" id="input-birthdate">
+                <div class="form-group">
+                    <label class="form-label" for="input-email">Personal Email Address</label>
+                    <input type="email" id="input-email" class="form-input" placeholder="you@gmail.com">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-contact">Mobile Number (PH)</label>
+                    <input type="tel" id="input-contact" class="form-input" placeholder="09XXXXXXXXX">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-birthdate">Date of Birth</label>
+                    <input type="date" id="input-birthdate" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-section">Section</label>
+                    <input type="text" id="input-section" class="form-input" placeholder="e.g., BSIT-3A">
                 </div>
             </div>
-        </div>
-
-        <div class="form-group mb-md">
-            <label class="form-label">Email Address</label>
-            <div class="form-control-icon">
-                <i data-lucide="mail"></i>
-                <input type="email" class="form-control" id="input-email" placeholder="e.g. scholar@ustp.edu.ph">
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="reset-personal-btn">Reset Section</button>
+                <button type="button" class="btn btn-primary btn-sm" id="save-personal-btn">
+                    <i data-lucide="save"></i> Save Personal Info
+                </button>
             </div>
         </div>
+    </section>
 
-        <div class="grid-2 mb-md">
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Mobile Number (SMS Alerts)</label>
-                <div class="form-control-icon">
-                    <i data-lucide="phone"></i>
-                    <input type="tel" class="form-control" id="input-contact" placeholder="e.g. 09123456789">
-                </div>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Class Section / Block</label>
-                <div class="form-control-icon">
-                    <i data-lucide="layers"></i>
-                    <input type="text" class="form-control" id="input-section" placeholder="e.g. BSIT-3A">
-                </div>
-            </div>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
-            <button type="button" class="btn btn-primary-solid btn-block" id="save-personal-btn">
-                <i data-lucide="check" style="width: 16px; height: 16px;"></i>
-                <span id="save-personal-text">Save Personal Information</span>
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- SECTION GROUP 2: ACADEMIC & SCHOLARSHIP RECORD -->
-<div class="section-header" style="margin-top: 22px;">
-    <i data-lucide="graduation-cap" style="width: 14px; height: 14px; color: var(--primary);"></i>
-    ACADEMIC &amp; SCHOLARSHIP RECORD
-</div>
-
-<div class="collapsible open mb-md" id="section-academic">
-    <div class="collapsible-header" onclick="toggleSection('academic')">
-        <div class="collapsible-icon"><i data-lucide="graduation-cap"></i></div>
-        <div class="collapsible-info">
-            <h3>Academic Management</h3>
-            <p id="academic-subtitle">Scholarship program, degree course &amp; grant history</p>
-        </div>
-        <button type="button" onclick="event.stopPropagation(); focusSection('academic', 'input-course')" style="padding: 5px 10px; border-radius: 8px; background: var(--primary-surface); color: var(--primary); font-size: 11px; font-weight: 800; margin-right: 8px;">
-            Manage
-        </button>
-        <div class="collapsible-chevron"><i data-lucide="chevron-down"></i></div>
-    </div>
-    <div class="collapsible-body">
-        <div class="grid-2 mb-md">
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Student ID Number (Verified)</label>
-                <div class="form-control-icon">
-                    <i data-lucide="id-card"></i>
-                    <input type="text" class="form-control form-readonly" id="input-studentid" readonly>
-                </div>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Scholarship Program</label>
-                <div class="form-control-icon">
-                    <i data-lucide="award"></i>
-                    <select class="form-control" id="input-scholarship">
-                        <option value="TES">TES</option>
-                    </select>
-                </div>
-            </div>
-        </div>
-
-        <div class="grid-2 mb-md">
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Degree Program / Course *</label>
-                <div class="form-control-icon">
+    <!-- Section 2: Academic & Scholarship Information -->
+    <section class="accordion-card" id="section-academic">
+        <div class="accordion-header" data-toggle-section="academic">
+            <div style="display:flex;align-items:center;gap:12px;">
+                <div style="width:38px;height:38px;border-radius:10px;background:rgba(16,185,129,0.12);color:#059669;display:flex;align-items:center;justify-content:center;">
                     <i data-lucide="graduation-cap"></i>
-                    <input type="text" class="form-control" id="input-course" placeholder="e.g. BS in Information Technology">
-                </div>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Current Year Level *</label>
-                <div class="form-control-icon">
-                    <i data-lucide="calendar"></i>
-                    <input type="text" class="form-control" id="input-year" placeholder="e.g. 3rd Year">
-                </div>
-            </div>
-        </div>
-
-        <div class="grid-2 mb-md">
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Year Became a Scholar</label>
-                <div class="form-control-icon">
-                    <i data-lucide="calendar-check"></i>
-                    <input type="text" class="form-control" id="input-scholar-year" placeholder="e.g. 2023, 2024, or 1st Year">
-                </div>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-                <label class="form-label">Payouts Received to Date</label>
-                <div class="form-control-icon">
-                    <i data-lucide="wallet"></i>
-                    <input type="number" min="0" class="form-control" id="input-payouts" placeholder="0">
-                </div>
-            </div>
-        </div>
-
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
-            <button type="button" class="btn btn-primary-solid btn-block" id="save-academic-btn">
-                <i data-lucide="check" style="width: 16px; height: 16px;"></i>
-                <span id="save-academic-text">Save Academic Changes</span>
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- SECTION GROUP 3: FINANCIAL & DISBURSEMENT -->
-<div class="section-header" style="margin-top: 22px;">
-    <i data-lucide="landmark" style="width: 14px; height: 14px; color: var(--primary);"></i>
-    FINANCIAL &amp; DISBURSEMENT
-</div>
-
-<div class="collapsible open mb-md" id="section-banking">
-    <div class="collapsible-header" onclick="toggleSection('banking')">
-        <div class="collapsible-icon"><i data-lucide="landmark"></i></div>
-        <div class="collapsible-info">
-            <h3>Banking &amp; Disbursement Details</h3>
-            <p id="banking-subtitle">Registered Landbank Savings Account (SA) information</p>
-        </div>
-        <button type="button" onclick="event.stopPropagation(); focusSection('banking', 'input-sa')" style="padding: 5px 10px; border-radius: 8px; background: var(--primary-surface); color: var(--primary); font-size: 11px; font-weight: 800; margin-right: 8px;">
-            Update
-        </button>
-        <div class="collapsible-chevron"><i data-lucide="chevron-down"></i></div>
-    </div>
-    <div class="collapsible-body">
-        <p style="font-size: 13px; color: var(--text-secondary); line-height: 1.55; margin-bottom: 16px;">
-            Your Savings Account (SA) number is used by the university scholarship &amp; finance office for direct disbursement of scholarship grants.
-        </p>
-        <div class="form-group mb-md">
-            <label class="form-label">SAVINGS ACCOUNT (SA) NUMBER</label>
-            <div class="form-control-icon">
-                <i data-lucide="credit-card"></i>
-                <input type="text" class="form-control" id="input-sa" placeholder="e.g. 1234-5678-9012" style="font-size: 15px; font-weight: 700; letter-spacing: 0.5px;">
-            </div>
-        </div>
-        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px;">
-            <button type="button" class="btn btn-primary-solid btn-block" id="save-banking-btn">
-                <i data-lucide="check" style="width: 16px; height: 16px;"></i>
-                <span id="save-banking-text">Update Banking Details</span>
-            </button>
-        </div>
-    </div>
-</div>
-
-<!-- SECTION GROUP 4: PREFERENCES & ACCOUNT -->
-<div class="section-header" style="margin-top: 22px;">
-    <i data-lucide="settings" style="width: 14px; height: 14px; color: var(--primary);"></i>
-    PREFERENCES, SECURITY &amp; SESSION
-</div>
-
-<div class="collapsible mb-md" id="section-preferences">
-    <div class="collapsible-header" onclick="toggleSection('preferences')">
-        <div class="collapsible-icon"><i data-lucide="settings"></i></div>
-        <div class="collapsible-info">
-            <h3>App Preferences</h3>
-            <p>Theme and display appearance</p>
-        </div>
-        <div class="collapsible-chevron"><i data-lucide="chevron-down"></i></div>
-    </div>
-    <div class="collapsible-body">
-        <div style="display: flex; align-items: center; justify-content: space-between; padding: 4px 0;">
-            <div style="display: flex; align-items: center; gap: 14px;">
-                <div style="width: 38px; height: 38px; border-radius: var(--radius-lg); background: var(--bg-alt); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;">
-                    <i data-lucide="moon" style="width: 18px; height: 18px; color: var(--primary);"></i>
                 </div>
                 <div>
-                    <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 14px; color: var(--text-primary);">Dark Theme Mode</div>
-                    <div style="font-size: 12px; color: var(--text-secondary);">Toggle high-contrast dark color palette</div>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <strong style="font-size:14.5px;">Academic &amp; Scholarship Management</strong>
+                        <span class="badge badge-warning hidden" id="unsaved-pill-academic">Unsaved</span>
+                    </div>
+                    <div id="academic-subtitle" style="font-size:12px;color:var(--text-secondary);">Program, year level &amp; payout history</div>
                 </div>
             </div>
-            <div class="theme-switch" id="profile-theme-switch" onclick="document.getElementById('theme-toggle')?.click()" style="cursor: pointer;"></div>
+            <i data-lucide="chevron-down" class="accordion-chevron"></i>
         </div>
-    </div>
-</div>
-
-<!-- Master Save All Profile Changes Button -->
-<div style="margin-top: 20px; margin-bottom: 18px;">
-    <button class="btn btn-primary-solid btn-block btn-lg" id="save-profile-btn">
-        <span id="save-btn-text">Save All Profile Changes</span>
-        <div class="spinner hidden" id="save-spinner" style="width: 20px; height: 20px; border-width: 2.5px;"></div>
-    </button>
-</div>
-
-<!-- Activity Log Card Link -->
-<div class="card action-card mb-md" onclick="loadView('history')">
-    <div class="card-body" style="padding: 18px 24px; display: flex; align-items: center; gap: 16px;">
-        <div style="width: 42px; height: 42px; border-radius: var(--radius-lg); background: var(--primary-surface); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <i data-lucide="activity" style="width: 20px; height: 20px; color: var(--primary);"></i>
+        <div class="accordion-body">
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="input-studentid">Student ID (Read-Only)</label>
+                    <input type="text" id="input-studentid" class="form-input" readonly>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-scholarship">Scholarship Program</label>
+                    <select id="input-scholarship" class="form-select">
+                        <option value="TES">TES</option>
+                        <option value="TDP">TDP</option>
+                        <option value="CHED Merit">CHED Merit</option>
+                    </select>
+                </div>
+                <div class="form-group" style="grid-column:1 / -1;">
+                    <label class="form-label" for="input-course">Degree Program / Course</label>
+                    <input type="text" id="input-course" class="form-input" placeholder="e.g., BS in Information Technology">
+                    <div class="quick-pick-chips" id="chips-course">
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BS in Information Technology">BS in Information Technology</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSIT">BSIT</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSCS">BSCS</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSBA">BSBA</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSED">BSED</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BEED">BEED</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSHM">BSHM</button>
+                        <button type="button" class="quick-chip" data-target="input-course" data-val="BSN">BSN</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-year">Current Year Level</label>
+                    <input type="text" id="input-year" class="form-input" placeholder="e.g., 3rd Year">
+                    <div class="quick-pick-chips">
+                        <button type="button" class="quick-chip" data-target="input-year" data-val="1st Year">1st Year</button>
+                        <button type="button" class="quick-chip" data-target="input-year" data-val="2nd Year">2nd Year</button>
+                        <button type="button" class="quick-chip" data-target="input-year" data-val="3rd Year">3rd Year</button>
+                        <button type="button" class="quick-chip" data-target="input-year" data-val="4th Year">4th Year</button>
+                        <button type="button" class="quick-chip" data-target="input-year" data-val="5th Year">5th Year</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-scholar-year">Year Became Scholar</label>
+                    <input type="text" id="input-scholar-year" class="form-input" placeholder="e.g., 2023 or 1st Year">
+                    <div class="quick-pick-chips">
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="2022">2022</button>
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="2023">2023</button>
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="2024">2024</button>
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="2025">2025</button>
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="2026">2026</button>
+                        <button type="button" class="quick-chip" data-target="input-scholar-year" data-val="1st Year">1st Year</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label" for="input-payouts">Total Payouts Received</label>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-payouts-dec" aria-label="Decrease">−</button>
+                        <input type="number" id="input-payouts" class="form-input" min="0" max="20" placeholder="0" style="text-align:center;">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-payouts-inc" aria-label="Increase">+</button>
+                    </div>
+                </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="reset-academic-btn">Reset Section</button>
+                <button type="button" class="btn btn-primary btn-sm" id="save-academic-btn">
+                    <i data-lucide="save"></i> Save Academic Info
+                </button>
+            </div>
         </div>
-        <div style="flex: 1;">
-            <div style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 14.5px; color: var(--text-primary);">Activity &amp; Submission Log</div>
-            <div style="font-size: 12.5px; color: var(--text-secondary);">View receipts, uploads, and profile audit records</div>
-        </div>
-        <i data-lucide="chevron-right" style="width: 18px; height: 18px; color: var(--text-tertiary);"></i>
-    </div>
-</div>
+    </section>
 
-<!-- Logout Action Button -->
-<button class="btn btn-danger btn-block" id="logout-btn" style="padding: 14px; margin-bottom: 48px;">
-    <i data-lucide="log-out"></i> Sign Out from Portal
-</button>
+    <!-- Section 3: Landbank Banking & Disbursement -->
+    <section class="accordion-card" id="section-banking">
+        <div class="accordion-header" data-toggle-section="banking">
+            <div style="display:flex;align-items:center;gap:12px;">
+                <div style="width:38px;height:38px;border-radius:10px;background:rgba(245,158,11,0.14);color:#D97706;display:flex;align-items:center;justify-content:center;">
+                    <i data-lucide="landmark"></i>
+                </div>
+                <div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <strong style="font-size:14.5px;">Banking &amp; Disbursement Details</strong>
+                        <span class="badge badge-neutral" id="banking-status-badge">Not Configured</span>
+                        <span class="badge badge-warning hidden" id="unsaved-pill-banking">Unsaved</span>
+                    </div>
+                    <div id="banking-subtitle" style="font-size:12px;color:var(--text-secondary);">Landbank Savings Account (SA) information</div>
+                </div>
+            </div>
+            <i data-lucide="chevron-down" class="accordion-chevron"></i>
+        </div>
+        <div class="accordion-body">
+            <div class="form-group" style="max-width:460px;">
+                <label class="form-label" for="input-sa">Landbank Savings Account (SA) Number</label>
+                <input type="text" id="input-sa" class="form-input" inputmode="numeric" maxlength="12" placeholder="10–12 digits">
+                <span class="form-hint">Must match the Landbank ATM Card / Deposit Slip submitted under Submit Documents.</span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+                <button type="button" class="btn btn-secondary btn-sm hidden" id="reset-banking-btn">Reset Section</button>
+                <button type="button" class="btn btn-primary btn-sm" id="save-banking-btn">
+                    <i data-lucide="save"></i> Save Banking Info
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- Section 4: System & Account Security Settings (Mobile App Parity) -->
+    <section class="card">
+        <div class="card-header-row" style="margin-bottom:14px;">
+            <div>
+                <h3 class="card-title">
+                    <i data-lucide="settings" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                    System &amp; Account Settings
+                </h3>
+                <p class="card-subtitle">Appearance, password security, account audit logs, and session controls</p>
+            </div>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:10px;">
+            <!-- Dark Mode Row -->
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-muted);">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <i data-lucide="moon" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                    <div>
+                        <strong style="font-size:13.5px;">Dark Mode Appearance</strong>
+                        <div style="font-size:11.5px;color:var(--text-secondary);">Switch between light and dark portal themes</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="profile-theme-toggle-btn">
+                    Toggle Theme
+                </button>
+            </div>
+
+            <!-- Change Password Row -->
+            <div id="row-open-change-password" role="button" tabindex="0"
+                style="display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-color);cursor:pointer;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <i data-lucide="key-round" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                    <div>
+                        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                            <strong style="font-size:13.5px;">Change Password</strong>
+                            <span class="badge badge-warning" id="profile-pwd-badge">Recommended</span>
+                        </div>
+                        <div id="profile-pwd-subtitle" style="font-size:11.5px;color:var(--text-secondary);">Update your password securely with Email/SMS OTP verification</div>
+                    </div>
+                </div>
+                <i data-lucide="chevron-right" style="width:17px;height:17px;color:var(--text-secondary);"></i>
+            </div>
+
+            <!-- View Account Activity Row -->
+            <div id="row-open-activity-log" role="button" tabindex="0"
+                style="display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-color);cursor:pointer;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <i data-lucide="shield-check" style="width:18px;height:18px;color:#059669;"></i>
+                    <div>
+                        <strong style="font-size:13.5px;">View Account Activity</strong>
+                        <div style="font-size:11.5px;color:var(--text-secondary);">Inspect logins, profile edits, password updates, and submissions</div>
+                    </div>
+                </div>
+                <i data-lucide="chevron-right" style="width:17px;height:17px;color:var(--text-secondary);"></i>
+            </div>
+
+            <!-- Sign Out Row -->
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:13px 15px;border-radius:12px;border:1px solid rgba(239,68,68,0.28);background:rgba(239,68,68,0.05);">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <i data-lucide="log-out" style="width:18px;height:18px;color:#EF4444;"></i>
+                    <div>
+                        <strong style="font-size:13.5px;color:#EF4444;">Sign Out</strong>
+                        <div style="font-size:11.5px;color:var(--text-secondary);">End your current Student Portal session on this device</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-danger-outline btn-sm" id="profile-logout-btn">Sign Out</button>
+            </div>
+        </div>
+    </section>
+</div>

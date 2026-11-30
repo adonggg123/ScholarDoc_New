@@ -1,16 +1,19 @@
 // ScholarDoc Student Web — Storage Service (Cloudinary)
 // Mirrors storage_service.dart and cloudinary_service.dart
 
-const StorageService = {
-    CLOUD_NAME: 'dc2wi71nx',
-    UPLOAD_PRESET: 'scholardoc_profiles',
+export const CLOUD_NAME = 'dc2wi71nx';
+export const UPLOAD_PRESET = 'scholardoc_profiles';
+
+export const StorageService = {
+    CLOUD_NAME,
+    UPLOAD_PRESET,
 
     /**
-     * Upload a file to Cloudinary
-     * @param {File|Blob} file - The file to upload
-     * @param {string} folder - Folder path in Cloudinary
-     * @param {string} [resourceType='auto'] - 'auto', 'image', or 'raw'
-     * @returns {Promise<string>} The secure URL of the uploaded file
+     * Upload a file or blob to Cloudinary with strict error & URL validation.
+     * @param {File|Blob} file
+     * @param {string} [folder='submissions']
+     * @param {string} [resourceType='auto'] - 'auto' | 'image' | 'raw'
+     * @returns {Promise<string>} secure_url
      */
     async uploadFile(file, folder = 'submissions', resourceType = 'auto') {
         const formData = new FormData();
@@ -23,39 +26,56 @@ const StorageService = {
             { method: 'POST', body: formData }
         );
 
+        let result = null;
+        try {
+            result = await response.json();
+        } catch (_) {}
+
         if (!response.ok) {
-            const err = await response.json();
-            throw new Error(err?.error?.message || 'Upload failed');
+            throw new Error(result?.error?.message || `Upload failed (HTTP ${response.status})`);
         }
 
-        const result = await response.json();
-        if (!result.secure_url) {
-            throw new Error('Upload succeeded but no URL returned');
+        if (!result?.secure_url) {
+            throw new Error('Upload succeeded but Cloudinary returned no secure URL.');
         }
         return result.secure_url;
     },
 
     /**
-     * Upload raw bytes as a file to Cloudinary
-     * @param {Uint8Array} bytes - Raw file bytes
-     * @param {string} fileName - File name
-     * @param {string} folder - Folder path
-     * @returns {Promise<string>} The secure URL
+     * Upload raw bytes (e.g., generated PDF or COR PDF) to Cloudinary.
      */
-    async uploadBytes(bytes, fileName, folder = 'submissions') {
-        const blob = new Blob([bytes], { type: 'application/pdf' });
-        const file = new File([blob], fileName, { type: 'application/pdf' });
-        return this.uploadFile(file, folder, 'raw');
+    async uploadBytes(bytes, fileName, folder = 'submissions', mimeType = 'application/pdf') {
+        const blob = bytes instanceof Blob ? bytes : new Blob([bytes], { type: mimeType });
+        const file = new File([blob], fileName, { type: mimeType });
+        const resourceType = mimeType === 'application/pdf' ? 'raw' : 'auto';
+        return this.uploadFile(file, folder, resourceType);
     },
 
     /**
-     * Upload a profile picture
-     * @param {File} file - Image file
-     * @returns {Promise<string>} The secure URL
+     * Upload a data URL (e.g., cropped ID JPEG or signature PNG) to Cloudinary.
+     */
+    async uploadDataUrl(dataUrl, fileName, folder = 'submissions', resourceType = 'image') {
+        const res = await fetch(dataUrl);
+        const blob = await res.blob();
+        const file = new File([blob], fileName, { type: blob.type || 'image/jpeg' });
+        return this.uploadFile(file, folder, resourceType);
+    },
+
+    /**
+     * Upload a student profile picture (validates image type and <= 8MB size).
      */
     async uploadProfilePicture(file) {
+        if (!file) throw new Error('No image selected.');
+        const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+        if (file.type && !validTypes.includes(file.type)) {
+            throw new Error('Please upload a JPG, PNG, or WEBP image.');
+        }
+        if (file.size > 8 * 1024 * 1024) {
+            throw new Error('Profile photo must be smaller than 8 MB.');
+        }
         return this.uploadFile(file, 'profile_pictures', 'image');
     }
 };
 
 window.StorageService = StorageService;
+export default StorageService;

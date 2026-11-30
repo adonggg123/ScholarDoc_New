@@ -1,239 +1,471 @@
-<!-- ScholarDoc Student Web — Submit Documents View -->
-<!-- Mirrors upload_workflow_screen.dart + id_capture_screen.dart -->
+<div class="page-shell">
+    <!-- Active Term Header Strip -->
+    <section class="card" style="padding:14px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:10px;">
+            <span class="badge badge-navy" id="submit-active-term-badge">
+                <i data-lucide="calendar-days"></i> AY 2024-2025 • 1st Semester
+            </span>
+            <span style="font-size:13px;color:var(--text-secondary);" id="submit-student-summary">Preparing submission workspace...</span>
+        </div>
+        <span class="badge badge-info" id="submit-existing-badge">Ready to Submit</span>
+    </section>
 
-<!-- Submission Stepper Header -->
-<div class="mb-lg">
-    <div class="stepper" id="stepper">
-        <div class="stepper-step active" data-step="0">
-            <div class="stepper-circle">1</div>
-            <div class="stepper-label">Bank Details</div>
-        </div>
-        <div class="stepper-line"></div>
-        <div class="stepper-step" data-step="1">
-            <div class="stepper-circle">2</div>
-            <div class="stepper-label">ID & Signature</div>
-        </div>
-        <div class="stepper-line"></div>
-        <div class="stepper-step" data-step="2">
-            <div class="stepper-circle">3</div>
-            <div class="stepper-label">Review & Submit</div>
-        </div>
-    </div>
-</div>
-
-<!-- Step 1: SA Number -->
-<div class="step-content" id="step-0">
-    <div class="card mb-lg">
-        <div class="card-header">
-            <div class="card-title">
-                <i data-lucide="landmark" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                Savings Account (SA) Information
+    <!-- 3-Step Indicator (1 Guide -> 2 Files -> 3 Final) -->
+    <nav class="stepper-bar" aria-label="Submission Steps">
+        <div class="stepper-step active" id="stepper-0" data-step="0">
+            <div class="stepper-num">1</div>
+            <div>
+                <div style="font-size:13px;font-weight:700;">Guide</div>
+                <div style="font-size:11px;color:var(--text-secondary);">Submission Protocol</div>
             </div>
         </div>
-        <div class="card-body">
-            <p style="font-size: 13.5px; color: var(--text-secondary); line-height: 1.6; margin-bottom: 20px;">
-                Enter your registered Savings Account (SA) number for scholarship fund disbursement. Ensure this matches your bank passbook/ATM account.
-            </p>
-            <div class="form-group mb-md">
-                <label class="form-label">SAVINGS ACCOUNT (SA) NUMBER</label>
-                <div class="form-control-icon">
-                    <i data-lucide="credit-card"></i>
-                    <input type="text" class="form-control" id="sa-input" placeholder="e.g. 1234-5678-9012" style="font-size: 15px; font-weight: 700; letter-spacing: 0.5px;">
+        <div class="stepper-step" id="stepper-1" data-step="1">
+            <div class="stepper-num">2</div>
+            <div>
+                <div style="font-size:13px;font-weight:700;">Files</div>
+                <div style="font-size:11px;color:var(--text-secondary);">ID, COR &amp; Banking</div>
+            </div>
+        </div>
+        <div class="stepper-step" id="stepper-2" data-step="2">
+            <div class="stepper-num">3</div>
+            <div>
+                <div style="font-size:13px;font-weight:700;">Final</div>
+                <div style="font-size:11px;color:var(--text-secondary);">Review &amp; Submit</div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- ═══ STEP 0: GUIDE ═══ -->
+    <section id="step-pane-0" class="card">
+        <div class="card-header-row">
+            <div>
+                <h3 class="card-title">
+                    <i data-lucide="book-open-check" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                    Documentary Submission Protocol
+                </h3>
+                <p class="card-subtitle">Complete all requirements below for <strong id="guide-term-label">the active academic period</strong>.</p>
+            </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom:18px;">
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-muted);display:flex;gap:12px;">
+                <span class="badge badge-navy" style="height:26px;align-self:flex-start;">1</span>
+                <div>
+                    <strong style="font-size:13.5px;color:var(--text-primary);">Student ID (Front &amp; Back)</strong>
+                    <p style="margin:4px 0 0 0;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                        Clear photo of front ID (registered name verified via OCR) and back ID with active validation sticker &amp; birthdate.
+                    </p>
                 </div>
             </div>
-            <button class="btn btn-outline btn-sm" id="save-draft-btn">
-                <i data-lucide="save"></i> Save Draft
+
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-muted);display:flex;gap:12px;">
+                <span class="badge badge-navy" style="height:26px;align-self:flex-start;">2</span>
+                <div>
+                    <strong style="font-size:13.5px;color:var(--text-primary);">Handwritten Digital Signature</strong>
+                    <p style="margin:4px 0 0 0;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                        Sign clearly on the digital pad. Your Front ID, Back ID, and 3 specimen signatures compile into one official A4 PDF.
+                    </p>
+                </div>
+            </div>
+
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-muted);display:flex;gap:12px;">
+                <span class="badge badge-navy" style="height:26px;align-self:flex-start;">3</span>
+                <div>
+                    <strong style="font-size:13.5px;color:var(--text-primary);">Certificate of Registration (COR PDF)</strong>
+                    <p style="margin:4px 0 0 0;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                        Official PDF copy only (max 10 MB). Unlocks after ID verification. Automatically verified for Name, Academic Year, and Semester.
+                    </p>
+                </div>
+            </div>
+
+            <div style="padding:14px;border-radius:12px;border:1px solid var(--border-color);background:var(--surface-muted);display:flex;gap:12px;">
+                <span class="badge badge-navy" style="height:26px;align-self:flex-start;">4</span>
+                <div>
+                    <strong style="font-size:13.5px;color:var(--text-primary);">Landbank SA Number &amp; Banking Proof</strong>
+                    <p style="margin:4px 0 0 0;font-size:12px;color:var(--text-secondary);line-height:1.5;">
+                        Enter your 10–12 digit Landbank SA Number and upload ATM Card Proof (AI-verified) and/or Deposit Slip Proof.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div style="padding:13px 15px;border-radius:12px;background:rgba(37,99,235,0.08);border:1px solid rgba(37,99,235,0.22);display:flex;align-items:flex-start;gap:10px;margin-bottom:20px;">
+            <i data-lucide="sparkles" style="width:18px;height:18px;color:#2563EB;flex-shrink:0;margin-top:2px;"></i>
+            <div style="font-size:12.5px;color:var(--text-primary);line-height:1.5;">
+                <strong>Automated Quality &amp; AI Verification:</strong> Every uploaded photo passes through our built-in document cropper, CamScanner-style enhancement filter, blur/sharpness detector, and ScholarDoc Document AI OCR — providing the same accuracy as the Mobile App.
+            </div>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;">
+            <button type="button" class="btn btn-primary" id="btn-step0-next">
+                Proceed to File Uploads <i data-lucide="arrow-right"></i>
+            </button>
+        </div>
+    </section>
+
+    <!-- ═══ STEP 1: FILES ═══ -->
+    <div id="step-pane-1" class="hidden" style="display:flex;flex-direction:column;gap:18px;">
+        <!-- SA Number Input Card -->
+        <section class="card">
+            <div class="card-header-row" style="margin-bottom:12px;">
+                <div>
+                    <h3 class="card-title">
+                        <i data-lucide="landmark" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                        Landbank Savings Account (SA) Number
+                    </h3>
+                    <p class="card-subtitle">Enter digits only (10–12 digits). Used to cross-check your ATM card proof.</p>
+                </div>
+                <span class="badge badge-neutral" id="sa-validation-badge">Required</span>
+            </div>
+            <div class="grid-2">
+                <div class="form-group">
+                    <label class="form-label" for="submit-sa-input">Landbank SA Account Number</label>
+                    <input type="text" id="submit-sa-input" class="form-input" inputmode="numeric" maxlength="12"
+                        placeholder="e.g., 1234567890" autocomplete="off">
+                    <span class="form-hint" id="sa-input-hint">Must be 10 to 12 numeric digits without spaces or dashes.</span>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Registered Student Details</label>
+                    <div id="submit-identity-box"
+                        style="padding:10px 13px;border-radius:10px;background:var(--surface-muted);border:1px solid var(--border-color);font-size:12.5px;color:var(--text-secondary);">
+                        Loading profile...
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Card 1: ID Capture & Digital Signature -->
+        <section class="card" id="card-id-capture">
+            <div class="card-header-row">
+                <div>
+                    <h3 class="card-title">
+                        <i data-lucide="id-card" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                        1. Student ID Capture &amp; Digital Signature
+                    </h3>
+                    <p class="card-subtitle">Upload &amp; verify both sides of your USTP ID, draw your signature, then compile the A4 PDF packet.</p>
+                </div>
+                <span class="badge badge-neutral" id="id-card-overall-badge">Not Verified</span>
+            </div>
+
+            <!-- Hidden file inputs kept outside previews so re-uploading always works -->
+            <input type="file" id="input-front-id-file" accept="image/*" class="hidden">
+            <input type="file" id="input-front-id-camera" accept="image/*" capture="environment" class="hidden">
+            <input type="file" id="input-back-id-file" accept="image/*" class="hidden">
+            <input type="file" id="input-back-id-camera" accept="image/*" capture="environment" class="hidden">
+
+            <div class="grid-2" style="margin-bottom:18px;">
+                <!-- Front ID -->
+                <div class="upload-dropzone" id="front-id-zone" style="cursor:default;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                        <strong style="font-size:13.5px;">Front Student ID</strong>
+                        <span class="badge badge-neutral" id="front-id-status-badge">Pending</span>
+                    </div>
+                    <div id="front-id-preview" style="min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;">
+                        <i data-lucide="credit-card" style="width:32px;height:32px;color:var(--text-secondary);"></i>
+                        <span style="font-size:12px;color:var(--text-secondary);">Name on front ID will be verified by OCR</span>
+                    </div>
+                    <div id="front-id-feedback" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;min-height:16px;"></div>
+                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-front-upload">
+                            <i data-lucide="upload"></i> Upload Front
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-front-camera">
+                            <i data-lucide="camera"></i> Camera
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-front-retry">
+                            <i data-lucide="refresh-cw"></i> Retry OCR
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Back ID -->
+                <div class="upload-dropzone" id="back-id-zone" style="cursor:default;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                        <strong style="font-size:13.5px;">Back Student ID (Validation Sticker)</strong>
+                        <span class="badge badge-neutral" id="back-id-status-badge">Pending</span>
+                    </div>
+                    <div id="back-id-preview" style="min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;margin-bottom:10px;">
+                        <i data-lucide="scan-line" style="width:32px;height:32px;color:var(--text-secondary);"></i>
+                        <span style="font-size:12px;color:var(--text-secondary);">Active AY/Sem sticker &amp; birthdate verified via OCR</span>
+                    </div>
+                    <div id="back-id-feedback" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;min-height:16px;"></div>
+                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-back-upload">
+                            <i data-lucide="upload"></i> Upload Back
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-back-camera">
+                            <i data-lucide="camera"></i> Camera
+                        </button>
+                        <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-back-retry">
+                            <i data-lucide="refresh-cw"></i> Retry OCR
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Digital Signature Pad -->
+            <div style="margin-bottom:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                    <label class="form-label" style="margin:0;">
+                        Handwritten Digital Signature (3 specimen copies auto-generated in PDF)
+                    </label>
+                    <div style="display:flex;align-items:center;gap:8px;">
+                        <span class="badge badge-neutral" id="sig-status-badge">Unsigned</span>
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-clear-signature">
+                            <i data-lucide="eraser"></i> Clear
+                        </button>
+                    </div>
+                </div>
+                <div class="signature-canvas-wrap">
+                    <canvas id="signature-canvas" class="signature-canvas"></canvas>
+                </div>
+            </div>
+
+            <!-- Compile & Preview PDF Button -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:12px;border-top:1px solid var(--border-color);">
+                <div id="compiled-pdf-status" style="font-size:12.5px;color:var(--text-secondary);">
+                    Complete Front ID, Back ID, and Signature to compile your official ID PDF packet.
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-preview-compiled-pdf">
+                        <i data-lucide="eye"></i> Preview PDF
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-compile-id-pdf">
+                        <i data-lucide="file-check-2"></i> Generate &amp; Preview ID Packet (PDF)
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- Card 2: Certificate of Registration (COR PDF) — Locked until Card 1 Passes -->
+        <section class="card locked-card-overlay" id="card-cor-upload">
+            <div class="card-header-row">
+                <div>
+                    <h3 class="card-title">
+                        <i data-lucide="file-text" style="width:18px;height:18px;color:var(--primary-color);"></i>
+                        2. Certificate of Registration (COR — PDF Only)
+                    </h3>
+                    <p class="card-subtitle" id="cor-card-subtitle">Locked until Student ID &amp; Signature packet is verified and compiled.</p>
+                </div>
+                <span class="badge badge-neutral" id="cor-status-badge">
+                    <i data-lucide="lock"></i> Locked
+                </span>
+            </div>
+
+            <input type="file" id="input-cor-pdf" accept="application/pdf,.pdf" class="hidden">
+
+            <div class="upload-dropzone" id="cor-dropzone" style="cursor:default;">
+                <div id="cor-preview-box" style="display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px;">
+                    <i data-lucide="file-badge" style="width:30px;height:30px;color:var(--text-secondary);"></i>
+                    <span style="font-size:12.5px;color:var(--text-secondary);">Upload official PDF downloaded from USTP Student Portal (max 10 MB)</span>
+                </div>
+                <div id="cor-checks-grid" class="hidden" style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;"></div>
+                <div id="cor-feedback" style="font-size:12px;color:var(--text-secondary);margin-bottom:10px;"></div>
+                <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-cor-upload" disabled>
+                        <i data-lucide="upload"></i> Upload COR PDF
+                    </button>
+                    <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm hidden" id="btn-cor-view">
+                        <i data-lucide="external-link"></i> View Uploaded COR
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Card 3 & 4: Banking Proofs (ATM Card + Deposit Slip) -->
+        <div class="grid-2">
+            <!-- Landbank ATM Card Proof -->
+            <section class="card" id="card-atm-proof">
+                <div class="card-header-row" style="margin-bottom:12px;">
+                    <div>
+                        <h3 class="card-title">
+                            <i data-lucide="credit-card" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                            3. Landbank ATM Card Proof
+                        </h3>
+                        <p class="card-subtitle">AI verifies account holder name &amp; SA number</p>
+                    </div>
+                    <span class="badge badge-neutral" id="atm-status-badge">Pending</span>
+                </div>
+
+                <input type="file" id="input-atm-file" accept="image/*,application/pdf,.pdf" class="hidden">
+
+                <div class="upload-dropzone" id="atm-dropzone" style="cursor:default;">
+                    <div id="atm-preview-box" style="min-height:95px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:10px;">
+                        <i data-lucide="wallet" style="width:28px;height:28px;color:var(--text-secondary);"></i>
+                        <span style="font-size:12px;color:var(--text-secondary);">JPG, PNG, or PDF of Landbank ATM Card / Passbook</span>
+                    </div>
+                    <div id="atm-feedback" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;"></div>
+                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary btn-sm" id="btn-atm-upload">
+                            <i data-lucide="upload"></i> Upload ATM Proof
+                        </button>
+                        <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm hidden" id="btn-atm-view">
+                            <i data-lucide="external-link"></i> View
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Deposit Slip Proof -->
+            <section class="card" id="card-deposit-proof">
+                <div class="card-header-row" style="margin-bottom:12px;">
+                    <div>
+                        <h3 class="card-title">
+                            <i data-lucide="receipt" style="width:17px;height:17px;color:var(--primary-color);"></i>
+                            4. Deposit Slip Proof
+                        </h3>
+                        <p class="card-subtitle">Alternative or supporting Landbank account proof</p>
+                    </div>
+                    <span class="badge badge-neutral" id="deposit-status-badge">Optional</span>
+                </div>
+
+                <input type="file" id="input-deposit-file" accept="image/*,application/pdf,.pdf" class="hidden">
+
+                <div class="upload-dropzone" id="deposit-dropzone" style="cursor:default;">
+                    <div id="deposit-preview-box" style="min-height:95px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;margin-bottom:10px;">
+                        <i data-lucide="file-spreadsheet" style="width:28px;height:28px;color:var(--text-secondary);"></i>
+                        <span style="font-size:12px;color:var(--text-secondary);">JPG, PNG, or PDF of validated deposit slip</span>
+                    </div>
+                    <div id="deposit-feedback" style="font-size:11.5px;color:var(--text-secondary);margin-bottom:10px;"></div>
+                    <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-secondary btn-sm" id="btn-deposit-upload">
+                            <i data-lucide="upload"></i> Upload Deposit Slip
+                        </button>
+                        <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm hidden" id="btn-deposit-view">
+                            <i data-lucide="external-link"></i> View
+                        </a>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Step 1 Navigation -->
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="btn-step1-back">
+                <i data-lucide="arrow-left"></i> Back to Guide
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-step1-next">
+                Review &amp; Finalize <i data-lucide="arrow-right"></i>
             </button>
         </div>
     </div>
 
-    <div class="flex gap-md">
-        <button class="btn btn-primary-solid btn-block btn-lg" id="next-step-0">
-            Continue to Document Capture <i data-lucide="chevron-right"></i>
-        </button>
-    </div>
-</div>
-
-<!-- Step 2: Document Upload & Signature -->
-<div class="step-content hidden" id="step-1">
-    
-    <!-- ID Cards Grid -->
-    <div class="grid-2 mb-md">
-        <!-- ID Front Card -->
-        <div class="card">
-            <div class="card-header">
-                <div class="card-title">
-                    <i data-lucide="id-card" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                    Student ID (Front)
-                </div>
-                <span class="badge badge-pending" id="front-badge">
-                    <i data-lucide="clock"></i> Required
-                </span>
-            </div>
-            <div class="card-body">
-                <div class="upload-zone" id="front-upload-zone" onclick="document.getElementById('front-file-input').click()">
-                    <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--primary-surface); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;">
-                        <i data-lucide="camera" style="width: 22px; height: 22px; color: var(--primary);"></i>
-                    </div>
-                    <div style="font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 800; color: var(--text-primary); margin-bottom: 3px;">Upload Front Side</div>
-                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Click or drag file (JPG, PNG, WEBP)</p>
-                    <input type="file" id="front-file-input" accept="image/*" style="display: none;">
-                </div>
-                <div id="front-preview" class="hidden mt-md text-center">
-                    <img id="front-preview-img" style="max-width: 100%; max-height: 200px; border-radius: var(--radius-lg); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm); margin: 0 auto;">
-                </div>
+    <!-- ═══ STEP 2: FINAL REVIEW & SUBMIT ═══ -->
+    <section id="step-pane-2" class="card hidden">
+        <div class="card-header-row">
+            <div>
+                <h3 class="card-title">
+                    <i data-lucide="clipboard-check" style="width:18px;height:18px;color:#10B981;"></i>
+                    Final Submission Review
+                </h3>
+                <p class="card-subtitle">Verify all information and attached files before submitting to the Scholarship Office.</p>
             </div>
         </div>
 
-        <!-- ID Back Card -->
-        <div class="card">
-            <div class="card-header">
-                <div class="card-title">
-                    <i data-lucide="id-card" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                    Student ID (Back)
-                </div>
-                <span class="badge badge-pending" id="back-badge">
-                    <i data-lucide="clock"></i> Required
-                </span>
-            </div>
-            <div class="card-body">
-                <div class="upload-zone" id="back-upload-zone" onclick="document.getElementById('back-file-input').click()">
-                    <div style="width: 48px; height: 48px; border-radius: 50%; background: var(--primary-surface); display: flex; align-items: center; justify-content: center; margin: 0 auto 12px;">
-                        <i data-lucide="camera" style="width: 22px; height: 22px; color: var(--primary);"></i>
-                    </div>
-                    <div style="font-family: 'Outfit', sans-serif; font-size: 14.5px; font-weight: 800; color: var(--text-primary); margin-bottom: 3px;">Upload Back Side</div>
-                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Click or drag file (JPG, PNG, WEBP)</p>
-                    <input type="file" id="back-file-input" accept="image/*" style="display: none;">
-                </div>
-                <div id="back-preview" class="hidden mt-md text-center">
-                    <img id="back-preview-img" style="max-width: 100%; max-height: 200px; border-radius: var(--radius-lg); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm); margin: 0 auto;">
-                </div>
-            </div>
-        </div>
-    </div>
+        <div id="final-review-summary" class="grid-2" style="margin-bottom:18px;"></div>
 
-    <!-- Digital Signature Pad -->
-    <div class="card mb-md">
-        <div class="card-header">
-            <div class="card-title">
-                <i data-lucide="pen-tool" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                Digital Specimen Signature
-            </div>
-            <span class="badge badge-pending" id="sig-badge">
-                <i data-lucide="clock"></i> Required
+        <label style="display:flex;align-items:flex-start;gap:10px;padding:14px;border-radius:12px;background:var(--surface-muted);border:1px solid var(--border-color);cursor:pointer;margin-bottom:20px;">
+            <input type="checkbox" id="final-confirm-checkbox" style="margin-top:3px;">
+            <span style="font-size:12.5px;color:var(--text-primary);line-height:1.5;">
+                I certify that all submitted documents (Student ID, Digital Signature, Certificate of Registration, and Landbank Account Proof) are authentic, accurate, and belong to me for the active academic cycle.
             </span>
-        </div>
-        <div class="card-body">
-            <div class="signature-pad-wrapper">
-                <canvas id="signature-canvas" width="600" height="180" style="width: 100%; height: 180px; cursor: crosshair; touch-action: none; display: block;"></canvas>
-            </div>
-            <div class="signature-actions" style="margin-top: 12px; display: flex; justify-content: space-between; align-items: center;">
-                <span style="font-size: 12px; color: var(--text-tertiary);"><i data-lucide="info" style="width: 13px; height: 13px; vertical-align: middle;"></i> Draw your signature above using mouse or touch</span>
-                <button class="btn btn-outline btn-sm" id="clear-signature-btn">
-                    <i data-lucide="eraser"></i> Clear Canvas
-                </button>
-            </div>
-        </div>
-    </div>
+        </label>
 
-    <!-- Banking Proof: ATM Proof & Deposit Slip (Separate Requirements) -->
-    <div class="grid-2 mb-lg">
-        <!-- ATM Proof Card -->
-        <div class="card">
-            <div class="card-header">
-                <div class="card-title">
-                    <i data-lucide="credit-card" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                    ATM Proof
-                </div>
-                <span class="badge badge-info" id="atm-badge"><i data-lucide="info"></i> Optional</span>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="btn-step2-back">
+                <i data-lucide="arrow-left"></i> Back to Files
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-final-submit">
+                <i data-lucide="send"></i> Submit Application
+            </button>
+        </div>
+    </section>
+</div>
+
+<!-- ═══ INTERACTIVE DOCUMENT CROP & FILTER MODAL (CamScanner Parity) ═══ -->
+<div id="doc-crop-modal" class="activity-modal-overlay">
+    <div class="activity-modal-card crop-modal-card">
+        <div class="activity-modal-header">
+            <div style="display:flex;align-items:center;gap:8px;">
+                <i data-lucide="crop" style="width:16px;height:16px;color:var(--primary-color);"></i>
+                <strong id="crop-modal-title" style="font-size:15px;">Adjust &amp; Enhance Document</strong>
             </div>
-            <div class="card-body">
-                <div class="upload-zone" id="atm-upload-zone" onclick="document.getElementById('atm-file-input').click()">
-                    <div style="width: 44px; height: 44px; border-radius: 50%; background: var(--info-soft); display: flex; align-items: center; justify-content: center; margin: 0 auto 10px;">
-                        <i data-lucide="credit-card" style="width: 20px; height: 20px; color: var(--info);"></i>
-                    </div>
-                    <div style="font-family: 'Outfit', sans-serif; font-size: 14px; font-weight: 800; color: var(--text-primary); margin-bottom: 2px;">Upload ATM Proof</div>
-                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Click or drag file (JPG, PNG, PDF)</p>
-                    <input type="file" id="atm-file-input" accept="image/*,application/pdf" style="display: none;">
+            <button type="button" id="crop-modal-close" class="modal-close-x">✕</button>
+        </div>
+        <div class="activity-modal-body">
+            <div class="crop-canvas-stage">
+                <canvas id="crop-preview-canvas"></canvas>
+            </div>
+
+            <!-- Quality Meter -->
+            <div id="crop-quality-bar"
+                style="padding:10px 13px;border-radius:10px;background:var(--surface-muted);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+                <span id="crop-quality-text">Analyzing image sharpness...</span>
+                <span class="badge badge-neutral" id="crop-quality-badge">—</span>
+            </div>
+
+            <!-- Controls: Aspect, Rotate, Filters -->
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+                <div class="chip-row" id="crop-filter-chips">
+                    <button type="button" class="filter-chip active" data-filter="original">Original</button>
+                    <button type="button" class="filter-chip" data-filter="magic">Magic Color</button>
+                    <button type="button" class="filter-chip" data-filter="bw">B&amp;W Clean</button>
+                    <button type="button" class="filter-chip" data-filter="grayscale">Grayscale</button>
                 </div>
-                <div id="atm-preview" class="hidden mt-md text-center">
-                    <img id="atm-preview-img" class="hidden" style="max-width: 100%; max-height: 180px; border-radius: var(--radius-lg); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm); margin: 0 auto;">
-                    <div id="atm-doc-info" class="hidden" style="padding: 14px; background: var(--bg-alt); border-radius: var(--radius-lg); border: 1.5px solid var(--border); display: flex; align-items: center; justify-content: center; gap: 10px;">
-                        <i data-lucide="file-text" style="width: 24px; height: 24px; color: var(--primary);"></i>
-                        <span id="atm-doc-name" style="font-size: 13px; font-weight: 700; color: var(--text-primary);"></span>
-                    </div>
-                    <button type="button" class="btn btn-outline btn-sm mt-sm" onclick="event.stopPropagation(); document.getElementById('atm-file-input').click();">
-                        <i data-lucide="refresh-cw"></i> Change File
+                <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-secondary btn-sm" id="crop-preset-id">Auto Fit ID</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="crop-preset-full">Full Page</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="crop-rotate-btn">
+                        <i data-lucide="rotate-cw"></i> Rotate 90°
                     </button>
                 </div>
             </div>
-        </div>
 
-        <!-- Deposit Slip Card -->
-        <div class="card">
-            <div class="card-header">
-                <div class="card-title">
-                    <i data-lucide="receipt" style="width: 18px; height: 18px; color: var(--primary);"></i>
-                    Deposit Slip
+            <!-- Precision Crop Margin Sliders -->
+            <div class="grid-4" style="gap:10px;">
+                <div class="form-group">
+                    <label class="form-label" style="font-size:11px;">Top Trim <span id="crop-top-val">0%</span></label>
+                    <input type="range" id="crop-top-range" min="0" max="35" value="0">
                 </div>
-                <span class="badge badge-info" id="deposit-badge"><i data-lucide="info"></i> Optional</span>
-            </div>
-            <div class="card-body">
-                <div class="upload-zone" id="deposit-upload-zone" onclick="document.getElementById('deposit-file-input').click()">
-                    <div style="width: 44px; height: 44px; border-radius: 50%; background: var(--info-soft); display: flex; align-items: center; justify-content: center; margin: 0 auto 10px;">
-                        <i data-lucide="receipt" style="width: 20px; height: 20px; color: var(--info);"></i>
-                    </div>
-                    <div style="font-family: 'Outfit', sans-serif; font-size: 14px; font-weight: 800; color: var(--text-primary); margin-bottom: 2px;">Upload Deposit Slip</div>
-                    <p style="font-size: 12px; color: var(--text-secondary); margin: 0;">Click or drag file (JPG, PNG, PDF)</p>
-                    <input type="file" id="deposit-file-input" accept="image/*,application/pdf" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label" style="font-size:11px;">Bottom Trim <span id="crop-bottom-val">0%</span></label>
+                    <input type="range" id="crop-bottom-range" min="0" max="35" value="0">
                 </div>
-                <div id="deposit-preview" class="hidden mt-md text-center">
-                    <img id="deposit-preview-img" class="hidden" style="max-width: 100%; max-height: 180px; border-radius: var(--radius-lg); border: 1.5px solid var(--border); box-shadow: var(--shadow-sm); margin: 0 auto;">
-                    <div id="deposit-doc-info" class="hidden" style="padding: 14px; background: var(--bg-alt); border-radius: var(--radius-lg); border: 1.5px solid var(--border); display: flex; align-items: center; justify-content: center; gap: 10px;">
-                        <i data-lucide="file-text" style="width: 24px; height: 24px; color: var(--primary);"></i>
-                        <span id="deposit-doc-name" style="font-size: 13px; font-weight: 700; color: var(--text-primary);"></span>
-                    </div>
-                    <button type="button" class="btn btn-outline btn-sm mt-sm" onclick="event.stopPropagation(); document.getElementById('deposit-file-input').click();">
-                        <i data-lucide="refresh-cw"></i> Change File
-                    </button>
+                <div class="form-group">
+                    <label class="form-label" style="font-size:11px;">Left Trim <span id="crop-left-val">0%</span></label>
+                    <input type="range" id="crop-left-range" min="0" max="35" value="0">
+                </div>
+                <div class="form-group">
+                    <label class="form-label" style="font-size:11px;">Right Trim <span id="crop-right-val">0%</span></label>
+                    <input type="range" id="crop-right-range" min="0" max="35" value="0">
                 </div>
             </div>
         </div>
-    </div>
-
-    <!-- Step 2 Navigation -->
-    <div class="flex gap-md mb-lg">
-        <button class="btn btn-outline" id="prev-step-1" style="flex: 1; height: 50px;">
-            <i data-lucide="chevron-left"></i> Previous
-        </button>
-        <button class="btn btn-primary-solid" id="next-step-1" style="flex: 2; height: 50px; font-size: 15px;">
-            Continue to Review <i data-lucide="chevron-right"></i>
-        </button>
+        <div class="activity-modal-footer">
+            <button type="button" id="crop-cancel-btn" class="btn btn-secondary btn-sm">Cancel / Retake</button>
+            <button type="button" id="crop-apply-btn" class="btn btn-primary btn-sm">
+                <i data-lucide="check"></i> Use Enhanced Image &amp; Scan
+            </button>
+        </div>
     </div>
 </div>
 
-<!-- Step 3: Review & Submit -->
-<div class="step-content hidden" id="step-2">
-    <div class="card mb-lg">
-        <div class="card-header">
-            <div class="card-title">
-                <i data-lucide="check-square" style="width: 18px; height: 18px; color: var(--success);"></i>
-                Review Submission Details
-            </div>
+<!-- ═══ COMPILED ID PDF PREVIEW MODAL ═══ -->
+<div id="pdf-preview-modal" class="activity-modal-overlay">
+    <div class="activity-modal-card" style="max-width:780px;">
+        <div class="activity-modal-header">
+            <strong style="font-size:15px;">Compiled ID &amp; Specimen Signature Packet (A4 Landscape)</strong>
+            <button type="button" id="pdf-preview-close" class="modal-close-x">✕</button>
         </div>
-        <div class="card-body" id="review-content" style="padding: 24px;">
-            <!-- Populated dynamically by submit.js -->
+        <div class="activity-modal-body" style="padding:12px;">
+            <iframe id="pdf-preview-iframe" title="Compiled ID PDF Preview"
+                style="width:100%;height:420px;border:1px solid var(--border-color);border-radius:10px;background:#fff;"></iframe>
         </div>
-    </div>
-
-    <div class="flex gap-md" style="margin-bottom: 36px;">
-        <button class="btn btn-outline" id="prev-step-2" style="flex: 1; height: 52px;">
-            <i data-lucide="chevron-left"></i> Back
-        </button>
-        <button class="btn btn-accent" id="submit-btn" style="flex: 2; height: 52px; font-size: 15px;">
-            <i data-lucide="send"></i>
-            <span id="submit-btn-text">Confirm & Submit Documents</span>
-            <div class="spinner hidden" id="submit-spinner" style="width: 20px; height: 20px; border-width: 2.5px;"></div>
-        </button>
+        <div class="activity-modal-footer">
+            <button type="button" id="pdf-preview-cancel" class="btn btn-secondary btn-sm">Close</button>
+            <button type="button" id="pdf-preview-confirm" class="btn btn-primary btn-sm">
+                <i data-lucide="check-circle"></i> Confirm ID Packet &amp; Unlock COR
+            </button>
+        </div>
     </div>
 </div>
