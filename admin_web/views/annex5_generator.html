@@ -64,6 +64,94 @@
     body.dark .annex-clickable-row:hover {
         background-color: rgba(255, 255, 255, 0.06) !important;
     }
+
+    /* New Grantees Masterlist Table & Pill Styles (Matching Super Admin Interface) */
+    .import-table th {
+        position: sticky;
+        top: 0;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(8px);
+        z-index: 10;
+        padding: 14px 16px;
+        font-weight: 700;
+        font-size: 11px;
+        color: #475569;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        border-bottom: 2px solid #f1f5f9;
+        text-align: left;
+    }
+
+    body.dark .import-table th {
+        background: rgba(15, 23, 42, 0.96);
+        color: #94a3b8;
+        border-bottom-color: rgba(255, 255, 255, 0.08);
+    }
+
+    .import-table td {
+        padding: 10px 14px;
+        border-bottom: 1px solid #f8fafc;
+        color: var(--text-primary, #1e293b);
+        font-size: 13px;
+        font-weight: 500;
+        vertical-align: middle;
+    }
+
+    body.dark .import-table td {
+        border-bottom-color: rgba(255, 255, 255, 0.06);
+    }
+
+    .import-table tbody tr {
+        transition: all 0.2s ease;
+    }
+
+    .import-table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    body.dark .import-table tbody tr:hover {
+        background: rgba(255, 255, 255, 0.04);
+    }
+
+    .badge-batch-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-weight: 700;
+        font-size: 11px;
+        background: rgba(15, 50, 96, 0.08);
+        color: var(--primary-color);
+        border: 1px solid rgba(15, 50, 96, 0.16);
+        white-space: nowrap;
+    }
+
+    body.dark .badge-batch-pill {
+        background: rgba(56, 189, 248, 0.12);
+        color: #38bdf8;
+        border-color: rgba(56, 189, 248, 0.25);
+    }
+
+    .badge-scholarship-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 10px;
+        border-radius: 8px;
+        font-weight: 700;
+        font-size: 11px;
+        background: rgba(16, 185, 129, 0.1);
+        color: #047857;
+        border: 1px solid rgba(16, 185, 129, 0.22);
+        white-space: nowrap;
+    }
+
+    body.dark .badge-scholarship-pill {
+        background: rgba(16, 185, 129, 0.15);
+        color: #34d399;
+        border-color: rgba(16, 185, 129, 0.3);
+    }
 </style>
 
 <div class="view-content" style="display: flex; flex-direction: column; gap: 24px; overflow-y: auto;">
@@ -387,62 +475,128 @@
             </div>
         </div>
 
-        <!-- Right: Super Admin Grantee Master List Table (Auto-Loaded) -->
-        <div class="card"
-            style="padding: 24px; border-radius: 20px; border-top: 4px solid var(--primary-color); display: flex; flex-direction: column; gap: 14px;">
+        <!-- Right: Super Admin Grantee Master List Table (Identical Layout & Columns to Super Admin Interface) -->
+        <div class="card table-container" id="card-source-superadmin"
+            style="padding: 0; border-radius: 20px; border-top: 4px solid var(--primary-color); display: flex; flex-direction: column; gap: 0; overflow: hidden; box-shadow: 0 12px 32px -8px rgba(0,0,0,0.06); border: 1px solid var(--border-color); background: var(--surface-color);">
+            <!-- Header -->
             <div
-                style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 10px;">
+                style="padding: 18px 24px; display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--border-color); background: var(--surface-color);">
                 <div>
                     <span
                         style="display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 20px; background: rgba(15,50,96,0.1); color: var(--primary-color);">
                         <i class="icon-shield-check" style="font-size: 12px;"></i> SOURCE 2 • SUPER ADMIN
                     </span>
-                    <h3 style="margin: 8px 0 2px; font-size: 17px; font-weight: 800; color: var(--text-primary);">
+                    <h3 style="margin: 8px 0 2px; font-size: 18px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.01em;">
                         New Grantees Masterlist</h3>
                     <p style="margin: 0; font-size: 12px; color: var(--text-secondary);">Auto-loaded live from Super
                         Admin Masterlist Import.</p>
                 </div>
-                <div style="display: flex; align-items: center; gap: 8px;">
+                <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
                     <span id="superadmin-sync-status"
                         style="font-weight: 700; font-size: 11px; color: #10b981; display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 12px; background: rgba(16,185,129,0.08);">
                         <i class="icon-check-circle-2" style="font-size: 13px;"></i> Synced (<span
                             id="superadmin-grantee-count">0</span> Grantees)
                     </span>
+                    <div id="registrar-grantees-filter-indicator"
+                        style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px;">
+                        <i class="icon-filter" style="font-size: 12px; color: var(--primary-color);"></i>
+                        <span id="registrar-grantees-filter-text">Filtered by: All Programs • All Batches • 2026-2027 • 1st Semester</span>
+                    </div>
                 </div>
             </div>
 
-            <!-- Search & Batch Filter for Super Admin Grantees Table -->
-            <div style="display: flex; gap: 10px; align-items: center;">
-                <div style="position: relative; flex: 1;">
-                    <i class="icon-search"
-                        style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); font-size: 14px;"></i>
-                    <input type="text" id="search-superadmin-grantees"
-                        placeholder="Search grantees by name, ID, course..."
-                        style="width: 100%; padding: 8px 12px 8px 34px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; outline: none; background: rgba(0,0,0,0.01);">
+            <!-- Filter & Search Toolbar (Matching Super Admin New Grantees Masterlist) -->
+            <div id="registrar-masterlist-filter-bar"
+                style="padding: 12px 24px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-bottom: 1px solid var(--border-color); background: rgba(15, 50, 96, 0.02);">
+                <div style="display: flex; align-items: center; gap: 8px; flex: 1; min-width: 220px; flex-wrap: wrap;">
+                    <!-- Search Input -->
+                    <div style="position: relative; flex: 1; min-width: 180px; max-width: 280px;">
+                        <i class="icon-search"
+                            style="position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); font-size: 13px; pointer-events: none;"></i>
+                        <input type="text" id="search-superadmin-grantees"
+                            placeholder="Search name, scholarship, batch, term..."
+                            style="width: 100%; height: 34px; padding: 0 28px 0 32px; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 500; outline: none; background: var(--surface-color); color: var(--text-primary); transition: border-color 0.2s ease;">
+                        <button id="btn-clear-sa-grantees-search" type="button" title="Clear search"
+                            style="display: none; position: absolute; right: 7px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; line-height: 1;">
+                            <i class="icon-x" style="font-size: 12px;"></i>
+                        </button>
+                    </div>
+
+                    <!-- Scholarship Program Filter -->
+                    <div
+                        style="display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 10px; border: 1.5px solid var(--border-color); border-radius: 10px; background: var(--surface-color);">
+                        <i class="icon-award" style="font-size: 12px; color: #059669;"></i>
+                        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">Program</span>
+                        <select id="filter-superadmin-scholarship"
+                            title="Filter grantees by Scholarship Program"
+                            style="border: none; background: transparent; font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; outline: none; padding: 2px; max-width: 145px;">
+                            <option value="All Programs" selected>All Programs</option>
+                            <option value="CHED TES">CHED TES</option>
+                            <option value="TDP">TDP</option>
+                            <option value="STUFAP">STUFAP</option>
+                        </select>
+                    </div>
+
+                    <!-- Batch Filter -->
+                    <div
+                        style="display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 10px; border: 1.5px solid var(--border-color); border-radius: 10px; background: var(--surface-color);">
+                        <i class="icon-layers" style="font-size: 12px; color: #7c3aed;"></i>
+                        <span style="font-size: 10.5px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase;">Batch</span>
+                        <select id="filter-superadmin-batch"
+                            title="Filter grantees by Batch"
+                            style="border: none; background: transparent; font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; outline: none; padding: 2px; max-width: 130px;">
+                            <option value="All Batches" selected>All Batches</option>
+                        </select>
+                    </div>
+
+                    <!-- Sort Selector -->
+                    <div
+                        style="display: inline-flex; align-items: center; gap: 5px; height: 34px; padding: 0 10px; border: 1.5px solid var(--border-color); border-radius: 10px; background: var(--surface-color);">
+                        <i class="icon-arrow-up-down" style="font-size: 12px; color: var(--primary-color);"></i>
+                        <select id="sort-superadmin-grantees"
+                            title="Sort visible grantees"
+                            style="border: none; background: transparent; font-size: 12px; font-weight: 700; color: var(--text-primary); cursor: pointer; outline: none; padding: 2px;">
+                            <option value="default" selected>Program &amp; Batch</option>
+                            <option value="name-asc">Last Name (A–Z)</option>
+                            <option value="name-desc">Last Name (Z–A)</option>
+                            <option value="batch-asc">Batch (Ascending)</option>
+                            <option value="term-desc">Academic Period</option>
+                        </select>
+                    </div>
                 </div>
-                <div style="position: relative; min-width: 125px;">
-                    <select id="filter-superadmin-batch"
-                        style="width: 100%; padding: 8px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
-                        <option value="All Batches">All Batches</option>
-                    </select>
+
+                <!-- Right: Live Count & Reset Filters -->
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <span id="sa-grantees-count-pill"
+                        style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: rgba(15, 50, 96, 0.08); color: var(--primary-color); font-size: 11px; font-weight: 700; white-space: nowrap;">
+                        0 grantees
+                    </span>
+                    <button id="btn-reset-sa-grantees-filters" type="button"
+                        title="Reset search, scholarship program, batch, and sort filters"
+                        style="display: none; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.25); background: rgba(239, 68, 68, 0.08); color: #dc2626; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.2s ease;">
+                        <i class="icon-rotate-ccw" style="font-size: 11px;"></i>
+                        <span>Reset Filters</span>
+                    </button>
                 </div>
             </div>
 
-            <!-- Scrollable Table of Super Admin Grantees -->
-            <div class="annex-table-wrap"
-                style="max-height: 240px; border: 1px solid var(--border-color); border-radius: 12px; overflow-y: auto;">
-                <table class="annex-table" style="min-width: 500px;">
+            <!-- Scrollable Table of Super Admin Grantees (Exact 6 Columns Matching Super Admin) -->
+            <div style="overflow: auto; flex: 1; max-height: 360px; padding: 0 24px 20px 24px; background: var(--surface-color);">
+                <table class="import-table"
+                    style="width: 100%; border-collapse: separate; border-spacing: 0; min-width: 720px; text-align: left;">
                     <thead>
                         <tr>
                             <th>Name</th>
                             <th>Middle Name</th>
                             <th>Last Name</th>
+                            <th>Scholarship</th>
                             <th>Batch</th>
+                            <th style="text-align: center; width: 140px;">Actions</th>
                         </tr>
                     </thead>
                     <tbody id="tbody-superadmin-grantees">
                         <tr>
-                            <td colspan="4" style="text-align: center; padding: 24px; color: var(--text-secondary);">
+                            <td colspan="6" style="text-align: center; padding: 36px 20px; color: var(--text-secondary);">
                                 Loading Super Admin imported grantees...</td>
                         </tr>
                     </tbody>

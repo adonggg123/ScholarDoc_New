@@ -129,6 +129,257 @@ function resolveGranteeBatch(record) {
     return rawB;
 }
 
+// ── Shared Masterlist Metadata, Scholarship & Batch Normalization (Parity with Super Admin) ──
+const MASTERLIST_META_REGISTRY_STUDENT_ID = 'admin_masterlist_meta_registry';
+let registrarMasterlistMetaCache = {};
+let allSuperAdminMasterlistRecords = [];
+
+function normalizeMasterlistNameKey(lastName, firstName, middleName = '') {
+    const clean = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    return `${clean(lastName)}|${clean(firstName)}|${clean(middleName)}`;
+}
+
+function normalizeScholarshipProgramName(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    const u = s.toUpperCase();
+    if (u === 'TES' || u === 'CHED TES' || u === 'CHED-TES' || u.includes('TERTIARY EDUCATION SUBSIDY')) return 'CHED TES';
+    if (u === 'TDP' || u.includes('TULONG DUNONG')) return 'TDP';
+    if (u === 'STUFAP' || u.includes('STUFAP')) return 'STUFAP';
+    return s;
+}
+
+function formatCleanBatchNumber(rawBatch) {
+    let clean = String(rawBatch || '').replace(/^batch\s*/i, '').trim();
+    if (!clean) return '1.2';
+    if (clean === '1') return '1.1';
+    return clean;
+}
+
+function formatBatchDisplayLabel(rawBatch) {
+    return `Batch ${formatCleanBatchNumber(rawBatch)}`;
+}
+
+function isScholarshipProgramFilterMatch(itemProgram, filterProgram) {
+    if (!filterProgram || filterProgram === 'All Programs' || filterProgram === 'All') return true;
+    const normItem = normalizeScholarshipProgramName(itemProgram || 'CHED TES');
+    const normFilter = normalizeScholarshipProgramName(filterProgram);
+    if (!normItem) return false;
+    return normItem === normFilter;
+}
+
+function isBatchFilterExactMatch(itemBatch, filterBatchVal) {
+    if (!filterBatchVal || filterBatchVal === 'All Batches' || filterBatchVal === 'All') return true;
+    return formatCleanBatchNumber(itemBatch).toLowerCase() === formatCleanBatchNumber(filterBatchVal).toLowerCase();
+}
+
+function getCachedGranteeScholarship(record) {
+    try {
+        const cache = JSON.parse(localStorage.getItem('scholardoc_grantee_scholarships') || '{}');
+        if (record && record.id && cache[record.id]) return cache[record.id];
+        const sNo = record?.studentId || record?.student_id || record?.student_no || record?.studentNo;
+        if (sNo && cache[String(sNo).trim()]) return cache[String(sNo).trim()];
+        const ln = (record?.lastName || record?.last_name || '').toLowerCase().trim();
+        const fn = (record?.firstName || record?.first_name || '').toLowerCase().trim();
+        const mn = (record?.middleName || record?.middle_name || '').toLowerCase().trim();
+        const normKey = `${ln}|${fn}|${mn}`.replace(/[^a-z0-9|]/g, '');
+        if (normKey && cache[normKey]) return cache[normKey];
+        const rawName = (record?.name || `${ln}, ${fn} ${mn}`).trim().toLowerCase();
+        if (rawName && cache[rawName]) return cache[rawName];
+    } catch (_) { }
+    return null;
+}
+
+async function loadRegistrarMasterlistMetaRegistry() {
+    if (!supabase) return registrarMasterlistMetaCache || {};
+    try {
+        const { data, error } = await supabase
+            .from('notifications')
+            .select('id, title, message, timestamp')
+            .eq('studentId', MASTERLIST_META_REGISTRY_STUDENT_ID)
+            .eq('title', 'masterlist_meta_map')
+            .order('timestamp', { ascending: false })
+            .limit(1);
+
+        if (!error && Array.isArray(data) && data.length > 0) {
+            const parsed = JSON.parse(data[0].message || '{}');
+            if (parsed && typeof parsed === 'object') {
+                registrarMasterlistMetaCache = parsed.records || parsed;
+                return registrarMasterlistMetaCache;
+            }
+        }
+    } catch (e) {
+        console.warn('Could not load masterlist metadata registry in Registrar:', e);
+    }
+    return registrarMasterlistMetaCache || {};
+}
+
+function getRegistrarMasterlistMetaForRecord(row, ln, fn, mn) {
+    const map = registrarMasterlistMetaCache || {};
+    if (row && row.id && map[String(row.id)]) return map[String(row.id)];
+    const normKey = normalizeMasterlistNameKey(ln, fn, mn);
+    if (normKey && map[`name:${normKey}`]) return map[`name:${normKey}`];
+    return null;
+}
+
+function isHeaderRowInMasterlist(row) {
+    const f = String(row?.first_name || '').toUpperCase().replace(/[^A-Z]/g, '');
+    const l = String(row?.last_name || '').toUpperCase().replace(/[^A-Z]/g, '');
+    const m = String(row?.middle_name || '').toUpperCase().replace(/[^A-Z]/g, '');
+    return f === 'FIRSTNAME' || l === 'LASTNAME' || m.includes('MIDDLEINITIAL') || f === 'FIRST' || l === 'LAST';
+}
+
+async function fetchAndMapSuperAdminGranteesForActiveTerm() {
+    if (!supabase) return [];
+
+    const [masterRes, f2Res, f3Res, sgRes] = await Promise.all([
+        supabase.from('new_grantees_masterlist').select('*').order('created_at', { ascending: false }).then(r => r).catch(() => ({ data: [], error: null })),
+        supabase.from('annex_form_2').select('id, last_name, given_name, middle_initial, tes_batch, academic_year, semester').then(r => r).catch(() => ({ data: [] })),
+        supabase.from('annex_form_3').select('id, last_name, given_name, middle_initial, academic_year, semester').then(r => r).catch(() => ({ data: [] })),
+        supabase.from('student_grantees').select('id, full_name, fullName, student_no, studentId, documents, academic_year, academicYear, semester, scholarship_name').then(r => r).catch(() => ({ data: [] })),
+        loadRegistrarMasterlistMetaRegistry()
+    ]);
+
+    if (masterRes.error || !Array.isArray(masterRes.data) || masterRes.data.length === 0) {
+        allSuperAdminMasterlistRecords = [];
+        return [];
+    }
+
+    const f2Lookup = new Map();
+    (f2Res?.data || []).forEach(row => {
+        const k = normalizeMasterlistNameKey(row.last_name, row.given_name, row.middle_initial);
+        if (k) f2Lookup.set(k, row);
+        const l = String(row.last_name || '').trim().toLowerCase();
+        const f = String(row.given_name || '').trim().toLowerCase();
+        if (l && f) f2Lookup.set(`${l}|${f}`, row);
+    });
+
+    const f3Lookup = new Map();
+    (f3Res?.data || []).forEach(row => {
+        const k = normalizeMasterlistNameKey(row.last_name, row.given_name, row.middle_initial);
+        if (k) f3Lookup.set(k, row);
+        const l = String(row.last_name || '').trim().toLowerCase();
+        const f = String(row.given_name || '').trim().toLowerCase();
+        if (l && f) f3Lookup.set(`${l}|${f}`, row);
+    });
+
+    const sgLookup = new Map();
+    (sgRes?.data || []).forEach(sg => {
+        const n = String(sg.full_name || sg.fullName || '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (n) sgLookup.set(n, sg);
+        const sNo = String(sg.student_no || sg.studentId || '').trim();
+        if (sNo) sgLookup.set(sNo, sg);
+    });
+
+    let localTermCache = {};
+    try {
+        localTermCache = JSON.parse(localStorage.getItem('scholardoc_grantee_terms') || '{}');
+    } catch (_) { }
+
+    const validData = masterRes.data.filter(row => !isHeaderRowInMasterlist(row));
+
+    const mappedAll = validData.map(m => {
+        let fn = m.first_name || '';
+        let mn = m.middle_name || '';
+        let ln = m.last_name || '';
+        if (fn && (!ln || !ln.trim())) {
+            const parsed = splitFullName(fn);
+            fn = parsed.firstName;
+            mn = parsed.middleName || mn;
+            ln = parsed.lastName;
+        } else if (!fn && m.name) {
+            const parsed = splitFullName(m.name);
+            fn = parsed.firstName;
+            mn = parsed.middleName || mn;
+            ln = parsed.lastName;
+        }
+
+        const normKey = normalizeMasterlistNameKey(ln, fn, mn);
+        const nameKey = `${String(ln).trim().toLowerCase()}|${String(fn).trim().toLowerCase()}`;
+        const rawNameKey = `${ln}, ${fn} ${mn}`.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const matchedF2 = f2Lookup.get(normKey) || f2Lookup.get(nameKey);
+        const matchedF3 = f3Lookup.get(normKey) || f3Lookup.get(nameKey);
+        const matchedSg = sgLookup.get(rawNameKey) || (m.student_id ? sgLookup.get(String(m.student_id).trim()) : null);
+        const remoteMeta = getRegistrarMasterlistMetaForRecord(m, ln, fn, mn);
+
+        const cachedTermKey = `${(ln || '').toLowerCase()}|${(fn || '').toLowerCase()}|${(mn || '').toLowerCase()}`.replace(/[^a-z0-9|]/g, '');
+        const cachedRawName = `${ln}, ${fn} ${mn}`.toLowerCase().trim();
+        const cachedTerm = (m.id && localTermCache[m.id]) || (cachedTermKey && localTermCache[cachedTermKey]) || (cachedRawName && localTermCache[cachedRawName]) || null;
+
+        const ay = m.academic_year || m.academicYear ||
+            (remoteMeta ? remoteMeta.academicYear : null) ||
+            (matchedF2 ? matchedF2.academic_year : null) ||
+            (matchedF3 ? matchedF3.academic_year : null) ||
+            (matchedSg ? (matchedSg.academic_year || matchedSg.academicYear) : null) ||
+            (cachedTerm ? cachedTerm.academicYear : null) ||
+            (selectedAcademicYear && selectedAcademicYear !== 'All' ? selectedAcademicYear : '2026-2027');
+
+        const sem = m.semester ||
+            (remoteMeta ? remoteMeta.semester : null) ||
+            (matchedF2 ? matchedF2.semester : null) ||
+            (matchedF3 ? matchedF3.semester : null) ||
+            (matchedSg ? matchedSg.semester : null) ||
+            (cachedTerm ? cachedTerm.semester : null) ||
+            '1st Semester';
+
+        const dbBatch = (m.batch ? formatCleanBatchNumber(m.batch) : null) ||
+            (remoteMeta?.batch ? formatCleanBatchNumber(remoteMeta.batch) : null) ||
+            (matchedF2?.tes_batch ? formatCleanBatchNumber(matchedF2.tes_batch) : null) ||
+            (matchedSg?.documents?.batch ? formatCleanBatchNumber(matchedSg.documents.batch) : null);
+
+        const cachedBatch = getCachedGranteeBatch({ id: m.id, last_name: ln, first_name: fn, middle_name: mn, name: m.name, studentId: m.student_id });
+        const cleanBatch = dbBatch || (cachedBatch ? formatCleanBatchNumber(cachedBatch) : null) || '1.2';
+
+        const cachedSch = getCachedGranteeScholarship({ id: m.id, last_name: ln, first_name: fn, middle_name: mn, name: m.name, studentId: m.student_id });
+        const scholarshipProgram =
+            (m.scholarship_name && String(m.scholarship_name).trim()) ||
+            (m.scholarship_type && String(m.scholarship_type).trim()) ||
+            (remoteMeta?.scholarshipProgram && String(remoteMeta.scholarshipProgram).trim()) ||
+            (matchedSg?.scholarship_name && String(matchedSg.scholarship_name).trim()) ||
+            (matchedSg?.documents?.scholarshipName && String(matchedSg.documents.scholarshipName).trim()) ||
+            (cachedSch && String(cachedSch).trim()) ||
+            'CHED TES';
+
+        return {
+            id: m.id,
+            name: m.name || `${ln}, ${fn} ${mn}`.trim(),
+            last_name: ln,
+            first_name: fn,
+            middle_name: mn,
+            lastName: ln,
+            firstName: fn,
+            middleName: mn,
+            batch: cleanBatch,
+            scholarshipProgram,
+            scholarship_type: scholarshipProgram,
+            student_id: m.student_id || '',
+            course: m.course || m.program || '',
+            year: m.year || '1',
+            academicYear: ay,
+            semester: sem
+        };
+    });
+
+    // Deduplicate per term (exact same rule as Super Admin masterlist_import.js)
+    const uniqueRecords = [];
+    const seenTermKeys = new Set();
+    for (const rec of mappedAll) {
+        const key = `${rec.academicYear}|${rec.semester}|${normalizeMasterlistNameKey(rec.last_name, rec.first_name, rec.middle_name)}`;
+        if (!seenTermKeys.has(key)) {
+            seenTermKeys.add(key);
+            uniqueRecords.push(rec);
+        }
+    }
+
+    allSuperAdminMasterlistRecords = uniqueRecords;
+
+    return uniqueRecords.filter(g => {
+        const matchAy = selectedAcademicYear === 'All' || isAcademicYearTermMatch(g.academicYear, selectedAcademicYear);
+        const matchSem = selectedSemester === 'All' || isSemesterTermMatch(g.semester, selectedSemester);
+        return matchAy && matchSem;
+    });
+}
+
 // State
 const initialRegistrarTerm = AcademicYearService.getDefaultTerm();
 let selectedAcademicYear = initialRegistrarTerm.academicYear || '2026-2027';
@@ -1159,86 +1410,21 @@ function getSchoolStudentTerm(s, studentProfileMap = new Map(), targetAy = selec
 }
 
 // ── 1. Load Data from Supabase ───────────────────────────────────────
+function updateSuperAdminSyncStatus() {
+    const syncEl = document.getElementById('superadmin-sync-status');
+    if (!syncEl) return;
+    if ((allSuperAdminMasterlistRecords || []).length > 0) {
+        syncEl.innerHTML = `<i class="icon-check-circle-2" style="font-size: 13px;"></i> Synced (<span id="superadmin-grantee-count">${rawSuperAdminGrantees.length}</span> Grantees)`;
+    } else {
+        syncEl.innerHTML = `<i class="icon-info" style="font-size: 13px;"></i> Database table empty (<span id="superadmin-grantee-count">0</span> Grantees)`;
+    }
+}
+
 async function loadInitialData() {
     try {
-        // 1. Fetch Super Admin Grantee Masterlist (strictly from new_grantees_masterlist)
-        let { data: masterlistData, error: errMasterlist } = await supabase
-            .from('new_grantees_masterlist')
-            .select('*')
-            .order('created_at', { ascending: false });
-
-        let localTermCache = {};
-        try {
-            localTermCache = JSON.parse(localStorage.getItem('scholardoc_grantee_terms') || '{}');
-        } catch (_) { }
-
-        function getGranteeTerm(m, ln, fn, mn) {
-            let ay = m.academic_year || m.academicYear;
-            let sem = m.semester;
-            if (!ay || !sem) {
-                const normKey = `${(ln || '').toLowerCase()}|${(fn || '').toLowerCase()}|${(mn || '').toLowerCase()}`.replace(/[^a-z0-9|]/g, '');
-                const rawName = `${ln}, ${fn} ${mn}`.toLowerCase().trim();
-                const cached = (m.id && localTermCache[m.id]) || (normKey && localTermCache[normKey]) || (rawName && localTermCache[rawName]);
-                if (cached) {
-                    if (!ay) ay = cached.academicYear;
-                    if (!sem) sem = cached.semester;
-                }
-            }
-            return {
-                academicYear: ay || selectedAcademicYear || '2026-2027',
-                semester: sem || selectedSemester || '1st Semester'
-            };
-        }
-
-        if (!errMasterlist && masterlistData && masterlistData.length > 0) {
-            const mapped = masterlistData.map(m => {
-                let fn = m.first_name || '';
-                let mn = m.middle_name || '';
-                let ln = m.last_name || '';
-                if (fn && (!ln || !ln.trim())) {
-                    const parsed = splitFullName(fn);
-                    fn = parsed.firstName;
-                    mn = parsed.middleName || mn;
-                    ln = parsed.lastName;
-                } else if (!fn && m.name) {
-                    const parsed = splitFullName(m.name);
-                    fn = parsed.firstName;
-                    mn = parsed.middleName || mn;
-                    ln = parsed.lastName;
-                }
-                const term = getGranteeTerm(m, ln, fn, mn);
-                return {
-                    id: m.id,
-                    name: m.name || `${ln}, ${fn} ${mn}`.trim(),
-                    last_name: ln,
-                    first_name: fn,
-                    middle_name: mn,
-                    batch: resolveGranteeBatch({ ...m, last_name: ln, first_name: fn, middle_name: mn }),
-                    student_id: m.student_id || '',
-                    course: m.course || m.program || '',
-                    year: m.year || '1',
-                    academicYear: term.academicYear,
-                    semester: term.semester
-                };
-            });
-
-            // Filter according to selected academic year & semester
-            rawSuperAdminGrantees = mapped.filter(g => {
-                const matchAy = selectedAcademicYear === 'All' || isAcademicYearTermMatch(g.academicYear, selectedAcademicYear);
-                const matchSem = selectedSemester === 'All' || isSemesterTermMatch(g.semester, selectedSemester);
-                return matchAy && matchSem;
-            });
-
-            const syncEl = document.getElementById('superadmin-sync-status');
-            if (syncEl) {
-                syncEl.innerHTML = `<i class="icon-check-circle-2" style="font-size: 14px;"></i> Synced with Super Admin Import (${rawSuperAdminGrantees.length} records for ${selectedAcademicYear} • ${selectedSemester})`;
-            }
-        } else {
-            // When table is empty or deleted in Supabase, show strictly empty list
-            rawSuperAdminGrantees = [];
-            const syncEl = document.getElementById('superadmin-sync-status');
-            if (syncEl) syncEl.innerHTML = `<i class="icon-info" style="font-size: 14px;"></i> Database table empty (0 grantees)`;
-        }
+        // 1. Fetch Super Admin Grantee Masterlist (strictly from new_grantees_masterlist + shared metadata registry for 100% parity with Super Admin)
+        rawSuperAdminGrantees = await fetchAndMapSuperAdminGranteesForActiveTerm();
+        updateSuperAdminSyncStatus();
 
         // 2. Fetch Default School Student Records (strictly from school_students)
         const schoolDbData = await fetchAllSchoolStudents();
@@ -1421,7 +1607,7 @@ async function loadInitialData() {
 
         updateSourceCounts();
         populateSuperAdminBatchFilter();
-        renderSuperAdminGranteesTable(rawSuperAdminGrantees);
+        filterSuperAdminGrantees();
         renderSchoolStudentsTable(rawSchoolStudents);
         runCrossVerification();
 
@@ -1686,40 +1872,23 @@ function setupDatabaseRealtimeListeners() {
             if (isImportingSchoolStudents) return;
             refreshSchoolStudentsFromRealtime();
         })
-        // 2. Listen for new_grantees_masterlist changes
+        // 2. Listen for new_grantees_masterlist & shared masterlist metadata registry changes (term-isolated parity with Super Admin)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'new_grantees_masterlist' }, async (payload) => {
             console.log('[Realtime] new_grantees_masterlist change event:', payload.eventType);
-            const { data } = await supabase.from('new_grantees_masterlist').select('*').order('created_at', { ascending: false });
-            rawSuperAdminGrantees = (data || []).map(m => {
-                let fn = m.first_name || '';
-                let mn = m.middle_name || '';
-                let ln = m.last_name || '';
-                if (fn && (!ln || !ln.trim())) {
-                    const parsed = splitFullName(fn);
-                    fn = parsed.firstName;
-                    mn = parsed.middleName || mn;
-                    ln = parsed.lastName;
-                } else if (!fn && m.name) {
-                    const parsed = splitFullName(m.name);
-                    fn = parsed.firstName;
-                    mn = parsed.middleName || mn;
-                    ln = parsed.lastName;
-                }
-                return {
-                    id: m.id,
-                    name: m.name || `${ln}, ${fn} ${mn}`.trim(),
-                    last_name: ln,
-                    first_name: fn,
-                    middle_name: mn,
-                    batch: resolveGranteeBatch({ ...m, last_name: ln, first_name: fn, middle_name: mn }),
-                    student_id: m.student_id || '',
-                    course: m.course || m.program || '',
-                    year: m.year || '1'
-                };
-            });
+            rawSuperAdminGrantees = await fetchAndMapSuperAdminGranteesForActiveTerm();
+            updateSuperAdminSyncStatus();
             updateSourceCounts();
             populateSuperAdminBatchFilter();
-            renderSuperAdminGranteesTable(rawSuperAdminGrantees);
+            filterSuperAdminGrantees();
+            runCrossVerification();
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications', filter: `studentId=eq.${MASTERLIST_META_REGISTRY_STUDENT_ID}` }, async () => {
+            console.log('[Realtime] masterlist metadata registry updated in Registrar');
+            rawSuperAdminGrantees = await fetchAndMapSuperAdminGranteesForActiveTerm();
+            updateSuperAdminSyncStatus();
+            updateSourceCounts();
+            populateSuperAdminBatchFilter();
+            filterSuperAdminGrantees();
             runCrossVerification();
         })
         // 3 & 4. Listen for annex_form_2 & annex_form_3 changes (debounced & strictly term-isolated)
@@ -1764,17 +1933,204 @@ function updateSourceCounts() {
     }
 }
 
-// ── Render Super Admin Grantees Table (Source 1) ─────────────────────
-function renderSuperAdminGranteesTable(items) {
-    const tbody = document.getElementById('tbody-superadmin-grantees');
-    if (!tbody) return;
+// ── Render Super Admin Grantees Table (Exact 6-Column Parity with Super Admin) ──
+function openGranteeDetailsFromMasterlist(g) {
+    if (!g) return;
+    const f2Item = verifiedForm2List.find(x => AnnexSyncService.isSameStudent(x, g));
+    if (f2Item) {
+        openStudentDetailsModal(f2Item, 'form2', verifiedForm2List.indexOf(f2Item));
+        return;
+    }
+    const f3Item = verifiedForm3List.find(x => AnnexSyncService.isSameStudent(x, g));
+    if (f3Item) {
+        openStudentDetailsModal(f3Item, 'form3', verifiedForm3List.indexOf(f3Item));
+        return;
+    }
+    const revItem = needsReviewList.find(x => AnnexSyncService.isSameStudent(x, g));
+    if (revItem) {
+        openStudentDetailsModal(revItem, 'review', needsReviewList.indexOf(revItem));
+        return;
+    }
+    openStudentDetailsModal({ grantee: g, classification: 'MATCHED_FORM2', isEnrolled: true }, 'form2', -1);
+}
 
-    if (!items || items.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; padding: 24px; color: var(--text-secondary);">No grantees found in Super Admin masterlist.</td></tr>`;
+async function deleteRegistrarGranteeFromMasterlist(g) {
+    if (!g) return;
+    const displayName = `${g.last_name || g.lastName || ''}, ${g.first_name || g.firstName || ''} ${g.middle_name || g.middleName || ''}`.trim().replace(/^,\s*/, '') || g.name || 'this grantee';
+    if (!confirm(`Are you sure you want to delete "${displayName}" from the New Grantees Masterlist?`)) {
         return;
     }
 
-    tbody.innerHTML = items.map((g, idx) => {
+    try {
+        if (g.id && supabase) {
+            const { error } = await supabase.from('new_grantees_masterlist').delete().eq('id', g.id);
+            if (error) throw error;
+        }
+        allSuperAdminMasterlistRecords = allSuperAdminMasterlistRecords.filter(x => (g.id ? x.id !== g.id : x !== g));
+        rawSuperAdminGrantees = rawSuperAdminGrantees.filter(x => (g.id ? x.id !== g.id : x !== g));
+
+        updateSuperAdminSyncStatus();
+        updateSourceCounts();
+        populateSuperAdminBatchFilter();
+        filterSuperAdminGrantees();
+        runCrossVerification();
+        showToast(`Deleted ${displayName} from New Grantees Masterlist.`, 'check-circle');
+    } catch (err) {
+        console.error('Error deleting grantee from masterlist:', err);
+        showToast('Failed to delete grantee: ' + (err.message || err), 'alert-triangle');
+    }
+}
+
+function getFilteredAndSortedSuperAdminGrantees() {
+    const q = (document.getElementById('search-superadmin-grantees')?.value || '').toLowerCase().trim();
+    const schSel = document.getElementById('filter-superadmin-scholarship')?.value || 'All Programs';
+    const batchSel = document.getElementById('filter-superadmin-batch')?.value || 'All Batches';
+    const sortSel = document.getElementById('sort-superadmin-grantees')?.value || 'default';
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+
+    return (rawSuperAdminGrantees || [])
+        .filter(g => {
+            const sch = g.scholarshipProgram || g.scholarship_type || 'CHED TES';
+            const cleanBatch = formatCleanBatchNumber(g.batch || resolveGranteeBatch(g));
+            if (!isScholarshipProgramFilterMatch(sch, schSel)) return false;
+            if (!isBatchFilterExactMatch(cleanBatch, batchSel)) return false;
+
+            if (tokens.length > 0) {
+                const haystack = [
+                    g.first_name || g.firstName,
+                    g.middle_name || g.middleName,
+                    g.last_name || g.lastName,
+                    g.name,
+                    g.student_id || g.studentId,
+                    g.course,
+                    sch,
+                    cleanBatch,
+                    `batch ${cleanBatch}`,
+                    g.academicYear || g.academic_year,
+                    g.semester
+                ].filter(Boolean).join(' ').toLowerCase();
+                if (!tokens.every(tok => haystack.includes(tok))) return false;
+            }
+            return true;
+        })
+        .sort((a, b) => {
+            const lastA = String(a.last_name || a.lastName || '').toLowerCase();
+            const lastB = String(b.last_name || b.lastName || '').toLowerCase();
+            const firstA = String(a.first_name || a.firstName || '').toLowerCase();
+            const firstB = String(b.first_name || b.firstName || '').toLowerCase();
+            const batchA = formatCleanBatchNumber(a.batch || resolveGranteeBatch(a));
+            const batchB = formatCleanBatchNumber(b.batch || resolveGranteeBatch(b));
+
+            if (sortSel === 'name-asc') {
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+            if (sortSel === 'name-desc') {
+                if (lastA !== lastB) return lastB.localeCompare(lastA);
+                return firstB.localeCompare(firstA);
+            }
+            if (sortSel === 'batch-asc') {
+                if (batchA !== batchB) return batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' });
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+            if (sortSel === 'term-desc') {
+                const ayA = String(a.academicYear || a.academic_year || '');
+                const ayB = String(b.academicYear || b.academic_year || '');
+                if (ayA !== ayB) return ayB.localeCompare(ayA, undefined, { numeric: true });
+                const semRank = (s) => {
+                    const low = String(s || '').toLowerCase();
+                    if (low.includes('summer') || low.includes('midyear')) return 3;
+                    if (low.includes('2nd')) return 2;
+                    if (low.includes('1st')) return 1;
+                    return 0;
+                };
+                const rDiff = semRank(b.semester) - semRank(a.semester);
+                if (rDiff !== 0) return rDiff;
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+
+            // Default: Normalized Scholarship Program -> Batch (numeric) -> Last Name -> First Name (matching Super Admin)
+            const schA = normalizeScholarshipProgramName(a.scholarshipProgram || a.scholarship_type || 'CHED TES').toLowerCase();
+            const schB = normalizeScholarshipProgramName(b.scholarshipProgram || b.scholarship_type || 'CHED TES').toLowerCase();
+            if (schA !== schB) return schA.localeCompare(schB);
+            if (batchA !== batchB) return batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' });
+            if (lastA !== lastB) return lastA.localeCompare(lastB);
+            return firstA.localeCompare(firstB);
+        });
+}
+
+function updateRegistrarGranteesFilterUI(visibleCount, termTotalCount) {
+    const q = (document.getElementById('search-superadmin-grantees')?.value || '').trim();
+    const schSel = document.getElementById('filter-superadmin-scholarship')?.value || 'All Programs';
+    const batchSel = document.getElementById('filter-superadmin-batch')?.value || 'All Batches';
+    const sortSel = document.getElementById('sort-superadmin-grantees')?.value || 'default';
+
+    const indicatorEl = document.getElementById('registrar-grantees-filter-text');
+    if (indicatorEl) {
+        const schText = schSel !== 'All Programs' ? schSel : 'All Programs';
+        const batchText = batchSel !== 'All Batches' ? formatBatchDisplayLabel(batchSel) : 'All Batches';
+        const ayText = (!selectedAcademicYear || selectedAcademicYear === 'All') ? 'All School Years' : selectedAcademicYear;
+        const semText = (!selectedSemester || selectedSemester === 'All') ? 'All Semesters' : selectedSemester;
+        const qSuffix = q ? ` \u2022 "${q}"` : '';
+        indicatorEl.textContent = `Filtered by: ${schText} \u2022 ${batchText} \u2022 ${ayText} \u2022 ${semText}${qSuffix}`;
+    }
+
+    const countPill = document.getElementById('sa-grantees-count-pill');
+    if (countPill) {
+        if (termTotalCount === 0) {
+            countPill.textContent = '0 grantees';
+        } else if (visibleCount !== termTotalCount) {
+            countPill.textContent = `Showing ${visibleCount} of ${termTotalCount}`;
+        } else {
+            countPill.textContent = `${visibleCount} grantee${visibleCount === 1 ? '' : 's'}`;
+        }
+    }
+
+    const btnClear = document.getElementById('btn-clear-sa-grantees-search');
+    if (btnClear) btnClear.style.display = q ? 'inline-flex' : 'none';
+
+    const btnReset = document.getElementById('btn-reset-sa-grantees-filters');
+    const hasSubFilters = schSel !== 'All Programs' || batchSel !== 'All Batches' || Boolean(q) || sortSel !== 'default';
+    if (btnReset) btnReset.style.display = hasSubFilters ? 'inline-flex' : 'none';
+}
+
+function renderSuperAdminGranteesTable(items) {
+    const tbody = document.getElementById('tbody-superadmin-grantees');
+    const displayItems = Array.isArray(items) ? items : getFilteredAndSortedSuperAdminGrantees();
+    updateRegistrarGranteesFilterUI(displayItems.length, (rawSuperAdminGrantees || []).length);
+    if (!tbody) return;
+
+    if (displayItems.length === 0) {
+        const schSel = document.getElementById('filter-superadmin-scholarship')?.value || 'All Programs';
+        const batchSel = document.getElementById('filter-superadmin-batch')?.value || 'All Batches';
+        const q = (document.getElementById('search-superadmin-grantees')?.value || '').trim();
+        const hasSubFilters = schSel !== 'All Programs' || batchSel !== 'All Batches' || Boolean(q);
+        const termLabel = (selectedAcademicYear !== 'All' ? `A.Y. ${selectedAcademicYear}` : 'All School Years') +
+            (selectedSemester !== 'All' ? ` (${selectedSemester})` : '');
+        const emptyTitle = hasSubFilters
+            ? 'No grantees match the selected filters'
+            : `No grantees found for ${termLabel}`;
+        const emptyHint = hasSubFilters
+            ? 'Click Reset Filters or switch Scholarship Program / Batch filters above to view all grantees.'
+            : 'Grantees imported in the Super Admin Masterlist Import for this term will automatically appear here.';
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6" style="text-align: center; padding: 42px 20px; color: var(--text-secondary);">
+                    <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+                        <i class="icon-filter" style="font-size: 32px; color: #cbd5e1;"></i>
+                        <span style="font-size: 13px; font-weight: 700; color: var(--text-primary);">${emptyTitle}</span>
+                        <span style="font-size: 11.5px; color: var(--text-secondary); max-width: 340px; line-height: 1.45;">${emptyHint}</span>
+                    </div>
+                </td>
+            </tr>`;
+        return;
+    }
+
+    const showTermTag = selectedAcademicYear === 'All' || selectedSemester === 'All';
+
+    tbody.innerHTML = displayItems.map((g, idx) => {
         let firstName = g.first_name || g.firstName || '';
         let middleName = g.middle_name || g.middleName || '';
         let lastName = g.last_name || g.lastName || '';
@@ -1789,106 +2145,197 @@ function renderSuperAdminGranteesTable(items) {
             middleName = parsed.middleName || middleName;
             lastName = parsed.lastName;
         }
-        const batch = resolveGranteeBatch(g);
+        const displayProgram = String(g.scholarshipProgram || g.scholarship_type || 'CHED TES').trim();
+        const displayBatch = formatCleanBatchNumber(g.batch || resolveGranteeBatch(g));
+        const recAy = g.academicYear || g.academic_year || '';
+        const recSem = g.semester || '';
+        const termMetaTag = showTermTag && (recAy || recSem)
+            ? `<div style="font-size: 10px; font-weight: 600; color: var(--text-secondary); margin-top: 3px; white-space: nowrap;">${[recAy, recSem].filter(Boolean).join(' \u2022 ')}</div>`
+            : '';
 
         return `
             <tr class="annex-clickable-row" data-index="${idx}" style="border-bottom: 1px solid var(--border-color); vertical-align: middle;" title="Click to view student details and categorization">
-                <td style="padding: 10px 14px; font-weight: 600; font-size: 12px; color: var(--text-primary);">${firstName}</td>
-                <td style="padding: 10px 14px; font-size: 12px; color: var(--text-primary);">${middleName}</td>
-                <td style="padding: 10px 14px; font-weight: 600; font-size: 12px; color: var(--text-primary);">${lastName}</td>
-                <td style="padding: 10px 14px; white-space: nowrap;">
+                <td style="padding: 8px 12px; font-weight: 600; font-size: 13px; color: var(--text-primary);">${firstName}</td>
+                <td style="padding: 8px 12px; font-size: 13px; color: var(--text-primary);">${middleName}</td>
+                <td style="padding: 8px 12px; font-weight: 600; font-size: 13px; color: var(--text-primary);">${lastName}</td>
+                <td style="padding: 8px 12px; white-space: nowrap;">
+                    <span class="badge-scholarship-pill" title="Assigned Scholarship Program">
+                        <i class="icon-award" style="font-size: 11px;"></i>
+                        ${displayProgram}
+                    </span>
+                </td>
+                <td style="padding: 8px 12px; white-space: nowrap;">
                     <span class="badge-batch-pill" title="Assigned Batch">
                         <i class="icon-layers" style="font-size: 11px;"></i>
-                        ${batch}
+                        ${displayBatch}
                     </span>
+                    ${termMetaTag}
+                </td>
+                <td style="padding: 8px 12px; text-align: center; white-space: nowrap;">
+                    <div style="display: inline-flex; align-items: center; gap: 6px; justify-content: center;">
+                        <button type="button" class="btn-registrar-grantee-view" data-index="${idx}" title="View student details & categorization"
+                            style="padding: 5px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: rgba(241, 245, 249, 0.8); color: #475569; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s ease;">
+                            <i class="icon-eye" style="font-size: 11px;"></i> View
+                        </button>
+                        <button type="button" class="btn-registrar-grantee-delete" data-index="${idx}" title="Delete record from masterlist"
+                            style="padding: 5px 10px; border-radius: 8px; border: 1px solid #cbd5e1; background: rgba(241, 245, 249, 0.8); color: #64748b; font-size: 11px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; transition: all 0.2s ease;">
+                            <i class="icon-trash-2" style="font-size: 11px;"></i> Delete
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;
     }).join('');
 
+    tbody.querySelectorAll('.btn-registrar-grantee-view').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+            openGranteeDetailsFromMasterlist(displayItems[idx]);
+        });
+    });
+
+    tbody.querySelectorAll('.btn-registrar-grantee-delete').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+            deleteRegistrarGranteeFromMasterlist(displayItems[idx]);
+        });
+    });
+
     tbody.querySelectorAll('.annex-clickable-row').forEach(row => {
-        row.addEventListener('click', () => {
+        row.addEventListener('click', (e) => {
+            if (e.target.closest('button')) return;
             const idx = parseInt(row.getAttribute('data-index'), 10);
-            const g = items[idx];
-            if (!g) return;
-            const f2Item = verifiedForm2List.find(x => AnnexSyncService.isSameStudent(x, g));
-            if (f2Item) {
-                openStudentDetailsModal(f2Item, 'form2', verifiedForm2List.indexOf(f2Item));
-                return;
-            }
-            const f3Item = verifiedForm3List.find(x => AnnexSyncService.isSameStudent(x, g));
-            if (f3Item) {
-                openStudentDetailsModal(f3Item, 'form3', verifiedForm3List.indexOf(f3Item));
-                return;
-            }
-            const revItem = needsReviewList.find(x => AnnexSyncService.isSameStudent(x, g));
-            if (revItem) {
-                openStudentDetailsModal(revItem, 'review', needsReviewList.indexOf(revItem));
-                return;
-            }
-            openStudentDetailsModal({ grantee: g, classification: 'MATCHED_FORM2', isEnrolled: true }, 'form2', -1);
+            openGranteeDetailsFromMasterlist(displayItems[idx]);
         });
     });
 }
 
-// ── Batch Filter Population & Filtering (Source 1) ─────────────────
+// ── Scholarship Program & Batch Filter Population & Filtering (Source 2) ──
 function populateSuperAdminBatchFilter() {
-    const sel = document.getElementById('filter-superadmin-batch');
-    if (!sel) return;
+    const selSch = document.getElementById('filter-superadmin-scholarship');
+    const selBatch = document.getElementById('filter-superadmin-batch');
+    const termRecords = rawSuperAdminGrantees || [];
 
-    const uniqueBatches = new Set();
-    rawSuperAdminGrantees.forEach(g => {
-        const b = resolveGranteeBatch(g);
-        if (b && b.trim().length > 0) {
-            uniqueBatches.add(b.trim());
-        }
-    });
+    // 1. Populate Scholarship Program dropdown with live counts
+    if (selSch) {
+        const currentSch = selSch.value || 'All Programs';
+        const programCounts = new Map([
+            ['CHED TES', { label: 'CHED TES', count: 0 }],
+            ['TDP', { label: 'TDP', count: 0 }],
+            ['STUFAP', { label: 'STUFAP', count: 0 }]
+        ]);
 
-    if (uniqueBatches.size === 0) {
-        uniqueBatches.add('Batch 1.1');
-        uniqueBatches.add('Batch 1.2');
-        uniqueBatches.add('Batch 1.3');
+        termRecords.forEach(g => {
+            const rawProg = String(g.scholarshipProgram || g.scholarship_type || 'CHED TES').trim();
+            const norm = normalizeScholarshipProgramName(rawProg) || 'CHED TES';
+            if (!programCounts.has(norm)) {
+                programCounts.set(norm, { label: norm === 'CHED TES' ? 'CHED TES' : rawProg, count: 0 });
+            }
+            programCounts.get(norm).count++;
+        });
+
+        selSch.innerHTML = `<option value="All Programs">All Programs${termRecords.length > 0 ? ` (${termRecords.length})` : ''}</option>`;
+        let matchedSch = currentSch === 'All Programs';
+        Array.from(programCounts.values()).forEach(({ label, count }) => {
+            const opt = document.createElement('option');
+            opt.value = label;
+            opt.textContent = count > 0 ? `${label} (${count})` : label;
+            if (currentSch !== 'All Programs' && isScholarshipProgramFilterMatch(label, currentSch)) {
+                opt.selected = true;
+                matchedSch = true;
+            }
+            selSch.appendChild(opt);
+        });
+        if (!matchedSch) selSch.value = 'All Programs';
     }
 
-    const sortedBatches = Array.from(uniqueBatches).sort((a, b) => {
-        return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
-    });
+    // 2. Populate Batch dropdown scoped to active Scholarship Program with live counts
+    if (selBatch) {
+        const activeSch = selSch ? (selSch.value || 'All Programs') : 'All Programs';
+        const currentBatch = selBatch.value || 'All Batches';
+        const scopedRecords = termRecords.filter(g => isScholarshipProgramFilterMatch(g.scholarshipProgram || g.scholarship_type || 'CHED TES', activeSch));
 
-    const currentVal = sel.value || 'All Batches';
-    sel.innerHTML = '<option value="All Batches">All Batches</option>' +
-        sortedBatches.map(b => `<option value="${b}" ${b === currentVal ? 'selected' : ''}>${b}</option>`).join('');
+        const batchCounts = new Map();
+        ['1.1', '1.2', '1.3', '1.4', '1.5', '2.1', '2.2', '2.3', '3.1', '3.2'].forEach(b => batchCounts.set(b, 0));
+
+        scopedRecords.forEach(g => {
+            const clean = formatCleanBatchNumber(g.batch || resolveGranteeBatch(g));
+            batchCounts.set(clean, (batchCounts.get(clean) || 0) + 1);
+        });
+
+        const sortedBatches = Array.from(batchCounts.keys()).sort((a, b) =>
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+        );
+
+        selBatch.innerHTML = `<option value="All Batches">All Batches${scopedRecords.length > 0 ? ` (${scopedRecords.length})` : ''}</option>`;
+        let matchedBatch = currentBatch === 'All Batches';
+        sortedBatches.forEach(b => {
+            const count = batchCounts.get(b) || 0;
+            const opt = document.createElement('option');
+            opt.value = b;
+            opt.textContent = count > 0 ? `Batch ${b} (${count})` : `Batch ${b}`;
+            if (currentBatch !== 'All Batches' && isBatchFilterExactMatch(b, currentBatch)) {
+                opt.selected = true;
+                matchedBatch = true;
+            }
+            selBatch.appendChild(opt);
+        });
+        if (!matchedBatch) selBatch.value = 'All Batches';
+    }
 }
 
 function filterSuperAdminGrantees() {
-    const q = (document.getElementById('search-superadmin-grantees')?.value || '').toLowerCase().trim();
-    const batchSel = document.getElementById('filter-superadmin-batch')?.value || 'All Batches';
-
-    const filtered = rawSuperAdminGrantees.filter(g => {
-        const name = (g.name || `${g.last_name || ''} ${g.first_name || ''}`).toLowerCase();
-        const id = (g.student_id || g.studentId || '').toLowerCase();
-        const course = (g.course || '').toLowerCase();
-        const batch = resolveGranteeBatch(g);
-
-        const matchQuery = !q || name.includes(q) || id.includes(q) || course.includes(q);
-        const matchBatch = batchSel === 'All Batches' ||
-            batch.toLowerCase() === batchSel.toLowerCase() ||
-            batch.toLowerCase().replace(/^batch\s*/i, '') === batchSel.toLowerCase().replace(/^batch\s*/i, '');
-
-        return matchQuery && matchBatch;
-    });
-
+    const filtered = getFilteredAndSortedSuperAdminGrantees();
     renderSuperAdminGranteesTable(filtered);
 }
 
-// Search & Batch filter listeners for Super Admin Grantees Table
+// Search, Program, Batch, Sort & Reset listeners for Super Admin Grantees Table
 const searchSAGrantees = document.getElementById('search-superadmin-grantees');
 if (searchSAGrantees) {
     searchSAGrantees.addEventListener('input', filterSuperAdminGrantees);
 }
 
+const btnClearSAGranteesSearch = document.getElementById('btn-clear-sa-grantees-search');
+if (btnClearSAGranteesSearch) {
+    btnClearSAGranteesSearch.addEventListener('click', () => {
+        if (searchSAGrantees) {
+            searchSAGrantees.value = '';
+            searchSAGrantees.focus();
+        }
+        filterSuperAdminGrantees();
+    });
+}
+
+const filterSAScholarship = document.getElementById('filter-superadmin-scholarship');
+if (filterSAScholarship) {
+    filterSAScholarship.addEventListener('change', () => {
+        populateSuperAdminBatchFilter();
+        filterSuperAdminGrantees();
+    });
+}
+
 const filterSABatch = document.getElementById('filter-superadmin-batch');
 if (filterSABatch) {
     filterSABatch.addEventListener('change', filterSuperAdminGrantees);
+}
+
+const sortSAGrantees = document.getElementById('sort-superadmin-grantees');
+if (sortSAGrantees) {
+    sortSAGrantees.addEventListener('change', filterSuperAdminGrantees);
+}
+
+const btnResetSAGranteesFilters = document.getElementById('btn-reset-sa-grantees-filters');
+if (btnResetSAGranteesFilters) {
+    btnResetSAGranteesFilters.addEventListener('click', () => {
+        if (searchSAGrantees) searchSAGrantees.value = '';
+        if (filterSAScholarship) filterSAScholarship.value = 'All Programs';
+        if (filterSABatch) filterSABatch.value = 'All Batches';
+        if (sortSAGrantees) sortSAGrantees.value = 'default';
+        populateSuperAdminBatchFilter();
+        filterSuperAdminGrantees();
+    });
 }
 
 // Helper: Parse and format any Date representation into standard YYYY-MM-DD
