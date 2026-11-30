@@ -1,7 +1,6 @@
 // ScholarDoc Student Web — Home View
-// Full Mobile App Parity (home_screen.dart):
-// Term-aware status reset, banner carousel (/api/banners?active=true), weekly calendar,
-// live Realtime announcements with AnnouncementDetailDialog + See All toggle.
+// Term-aware status reset, weekly calendar, and live Realtime announcements
+// with AnnouncementDetailDialog + See All toggle.
 
 import {
     getCurrentTerm,
@@ -22,15 +21,6 @@ import {
 } from '../services/profile_sync.js';
 
 const sb = window.supabaseClient;
-const FALLBACK_BANNERS = [
-    'assets/Slide_image1.jpg',
-    'assets/Slide_image2.jpg',
-    'assets/slide_image3.jpg'
-];
-
-let banners = [];
-let currentSlideIndex = 0;
-let carouselTimer = null;
 let announcements = [];
 let showAllAnnouncements = false;
 let announcementsChannel = null;
@@ -174,89 +164,29 @@ function renderWeeklyCalendar() {
             const d = new Date(startOfWeek);
             d.setDate(startOfWeek.getDate() + i);
             const isToday = d.toDateString() === now.toDateString();
-            cells.push(`
-                <div class="week-day-cell ${isToday ? 'today' : ''}">
-                    <span class="week-day-name">${dayNames[i]}</span>
-                    <span class="week-day-num">${d.getDate()}</span>
-                </div>
-            `);
+            if (isToday) {
+                cells.push(`
+                    <div class="week-day-col today">
+                        <span class="week-day-name">${dayNames[i]}</span>
+                        <div class="week-day-today-circle">
+                            ${d.getDate()}
+                            <div class="week-day-dot"></div>
+                        </div>
+                    </div>
+                `);
+            } else {
+                cells.push(`
+                    <div class="week-day-col">
+                        <span class="week-day-name">${dayNames[i]}</span>
+                        <div class="week-day-circle">
+                            ${d.getDate()}
+                        </div>
+                    </div>
+                `);
+            }
         }
         gridEl.innerHTML = cells.join('');
     }
-}
-
-// ─── System Banner Carousel (/api/banners?active=true) ──────────────────────
-function normalizeBannerUrl(item) {
-    const raw = typeof item === 'string' ? item : (item?.url || item?.imageUrl || item?.image_url || item?.path || '');
-    if (!raw) return '';
-    if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
-    if (raw.startsWith('/student_web/')) return raw.replace('/student_web/', '');
-    if (raw.startsWith('/')) return raw;
-    return raw;
-}
-
-async function loadBanners() {
-    let urls = [];
-    try {
-        const res = await fetch('/api/banners?active=true');
-        if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data?.banners) && data.banners.length > 0) {
-                urls = data.banners.map(normalizeBannerUrl).filter(Boolean);
-            }
-        }
-    } catch (_) {}
-
-    banners = urls.length > 0 ? urls : [...FALLBACK_BANNERS];
-    currentSlideIndex = 0;
-    renderBannerCarousel();
-    resetCarouselTimer();
-}
-
-function renderBannerCarousel() {
-    const slidesEl = document.getElementById('home-banner-slides');
-    const dotsEl = document.getElementById('home-carousel-dots');
-    if (!slidesEl || !dotsEl) return;
-
-    slidesEl.innerHTML = banners.map((src, idx) => `
-        <div class="banner-slide ${idx === currentSlideIndex ? 'active' : ''}">
-            <img src="${escapeHtml(src)}" alt="Campus Banner ${idx + 1}"
-                 onerror="this.onerror=null;this.src='${FALLBACK_BANNERS[idx % FALLBACK_BANNERS.length]}'">
-        </div>
-    `).join('');
-
-    dotsEl.innerHTML = banners.map((_, idx) => `
-        <button class="carousel-dot ${idx === currentSlideIndex ? 'active' : ''}"
-                data-slide="${idx}" type="button" aria-label="Slide ${idx + 1}"></button>
-    `).join('');
-
-    dotsEl.querySelectorAll('.carousel-dot').forEach((dot) => {
-        dot.addEventListener('click', () => {
-            currentSlideIndex = Number(dot.dataset.slide) || 0;
-            updateCarouselActive();
-            resetCarouselTimer();
-        });
-    });
-}
-
-function updateCarouselActive() {
-    const slides = document.querySelectorAll('#home-banner-slides .banner-slide');
-    const dots = document.querySelectorAll('#home-carousel-dots .carousel-dot');
-    slides.forEach((s, i) => s.classList.toggle('active', i === currentSlideIndex));
-    dots.forEach((d, i) => d.classList.toggle('active', i === currentSlideIndex));
-}
-
-function goToSlide(delta) {
-    if (!banners.length) return;
-    currentSlideIndex = (currentSlideIndex + delta + banners.length) % banners.length;
-    updateCarouselActive();
-    resetCarouselTimer();
-}
-
-function resetCarouselTimer() {
-    if (carouselTimer) clearInterval(carouselTimer);
-    if (banners.length <= 1) return;
-    carouselTimer = setInterval(() => goToSlide(1), 5000);
 }
 
 // ─── Real-Time Announcements ────────────────────────────────────────────────
@@ -376,9 +306,6 @@ document.getElementById('home-scholarship-card')?.addEventListener('click', (e) 
     window.loadView?.('status');
 });
 
-document.getElementById('carousel-prev-btn')?.addEventListener('click', () => goToSlide(-1));
-document.getElementById('carousel-next-btn')?.addEventListener('click', () => goToSlide(1));
-
 document.getElementById('home-toggle-all-announcements')?.addEventListener('click', () => {
     showAllAnnouncements = !showAllAnnouncements;
     renderAnnouncements();
@@ -388,7 +315,7 @@ document.getElementById('home-refresh-btn')?.addEventListener('click', async () 
     await window.refreshStudentProfile?.();
     await syncActiveTerm({ supabaseClient: sb, studentUid: window.currentStudentUid });
     renderStudentOverview();
-    await Promise.all([loadBanners(), loadAnnouncements()]);
+    await loadAnnouncements();
     window.showToast?.('Refreshed', 'Home dashboard is up to date.', 'success');
 });
 
@@ -396,10 +323,6 @@ const onProfileUpdated = () => renderStudentOverview();
 window.addEventListener('scholardoc:profile-updated', onProfileUpdated);
 
 window.registerViewCleanup?.(() => {
-    if (carouselTimer) {
-        clearInterval(carouselTimer);
-        carouselTimer = null;
-    }
     if (announcementsChannel && sb) {
         try { sb.removeChannel(announcementsChannel); } catch (_) {}
         announcementsChannel = null;
@@ -410,6 +333,5 @@ window.registerViewCleanup?.(() => {
 // ─── Init ───────────────────────────────────────────────────────────────────
 renderStudentOverview();
 renderWeeklyCalendar();
-loadBanners();
 loadAnnouncements();
 subscribeAnnouncements();

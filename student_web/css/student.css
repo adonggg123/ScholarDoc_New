@@ -88,42 +88,53 @@ h1, h2, h3, h4, .topbar-title {
 }
 
 .sidebar-header {
-    padding: 16px 18px;
+    padding: 12px 12px 10px 8px;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 4px;
     cursor: pointer;
     flex-shrink: 0;
 }
 
 .sidebar-logo {
-    width: 38px;
-    height: 38px;
+    width: 55px;
+    height: 55px;
     object-fit: contain;
-    border-radius: 10px;
+    margin: -6px -4px -6px -4px;
     flex-shrink: 0;
+}
+
+.sidebar-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-width: 0;
+    flex: 1;
 }
 
 .sidebar-brand h2 {
     margin: 0;
-    font-size: 17px;
-    font-weight: 800;
-    letter-spacing: -0.3px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
     background: linear-gradient(to right, #FEFEFE, #F59E0B);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
     line-height: 1.15;
+    white-space: nowrap;
 }
 
 .sidebar-brand p {
-    margin: 3px 0 0 0;
-    font-size: 9.5px;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.82);
-    letter-spacing: 0.9px;
-    text-transform: uppercase;
-    line-height: 1.2;
+    margin: 2px 0 0 0;
+    font-size: 10px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
+    letter-spacing: 0.15px;
+    text-transform: none;
+    line-height: 1.25;
+    white-space: nowrap;
 }
 
 .sidebar-nav {
@@ -1219,7 +1230,7 @@ body.dark .filter-chip.active {
     max-width: 560px;
 }
 .announcement-modal-hero {
-    background: linear-gradient(135deg, #0A1E3F 0%, #0F3260 65%, #1E4B85 100%);
+    background: linear-gradient(135deg, #0A1E3F 0%, #1E355A 45%, #7A6B43 78%, #D4AF37 100%);
     color: #FFFFFF;
     padding: 18px 20px;
 }
@@ -1429,7 +1440,12 @@ body.dark .ann-deadline-banner {
 
 /* ── Home View Styles ──────────────────────────────────────────────── */
 .hero-banner {
-    background: linear-gradient(135deg, #0A1E3F 0%, #0F3260 60%, #1E4B85 100%);
+    background-image:
+        linear-gradient(135deg, rgba(10, 30, 63, 0.88) 0%, rgba(30, 53, 90, 0.84) 42%, rgba(122, 107, 67, 0.82) 76%, rgba(212, 175, 55, 0.84) 100%),
+        url('../campus_bg.jpg');
+    background-size: cover;
+    background-position: center 52%;
+    background-repeat: no-repeat;
     color: #FFFFFF;
     border-radius: 18px;
     padding: 24px 26px;
@@ -1439,18 +1455,24 @@ body.dark .ann-deadline-banner {
     gap: 20px;
     position: relative;
     overflow: hidden;
-    box-shadow: 0 10px 26px rgba(10, 30, 63, 0.22);
+    box-shadow: 0 10px 26px rgba(10, 30, 63, 0.3);
 }
 .hero-banner::after {
     content: '';
     position: absolute;
     right: -40px;
     top: -40px;
-    width: 220px;
-    height: 220px;
+    width: 240px;
+    height: 240px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(251, 192, 45, 0.2) 0%, transparent 70%);
+    background: radial-gradient(circle, rgba(251, 192, 45, 0.28) 0%, transparent 70%);
     pointer-events: none;
+}
+.hero-banner .btn-gold {
+    background: linear-gradient(135deg, #FBC02D, #F59E0B);
+    color: #0A1E3F;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 4px 12px rgba(10, 30, 63, 0.28);
 }
 
 .hero-left {
@@ -1637,40 +1659,81 @@ body.dark .ann-deadline-banner {
     margin-top: 2px;
 }
 
-/* Weekly Calendar */
+/* Weekly Calendar (Matches Super Admin Calendar Styling) */
 .week-days-grid {
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
     gap: 8px;
+    padding: 4px 2px 6px 2px;
 }
-.week-day-cell {
+.week-day-col {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 10px 6px;
-    border-radius: 12px;
-    background: var(--surface-muted);
-    border: 1px solid transparent;
-}
-.week-day-cell.today {
-    background: #0F3260;
-    color: #FFFFFF;
-    border-color: #D4AF37;
-    box-shadow: 0 4px 12px rgba(15, 50, 96, 0.25);
-}
-body.dark .week-day-cell.today {
-    background: #2563EB;
+    gap: 6px;
+    flex: 1;
 }
 .week-day-name {
-    font-size: 10.5px;
-    font-weight: 700;
-    text-transform: uppercase;
-    opacity: 0.72;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
 }
-.week-day-num {
-    font-size: 16px;
-    font-weight: 800;
-    margin-top: 3px;
+.week-day-col.today .week-day-name {
+    font-weight: 700;
+    color: var(--primary-color);
+}
+body.dark .week-day-col.today .week-day-name {
+    color: #FBC02D;
+}
+.week-day-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: transparent;
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    font-size: 13px;
+    transition: all 0.15s ease;
+}
+.week-day-circle:hover {
+    background: rgba(15, 50, 96, 0.04);
+    border-color: rgba(15, 50, 96, 0.2);
+    color: var(--primary-color);
+}
+body.dark .week-day-circle:hover {
+    background: rgba(212, 175, 55, 0.08);
+    border-color: rgba(212, 175, 55, 0.35);
+    color: #FBC02D;
+}
+.week-day-today-circle {
+    width: 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #0F3260, #D4AF37);
+    color: #FFFFFF;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 13px;
+    position: relative;
+    box-shadow: 0 4px 12px rgba(15, 50, 96, 0.25);
+}
+.week-day-dot {
+    position: absolute;
+    bottom: -7px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--primary-color);
+}
+body.dark .week-day-dot {
+    background: #D4AF37;
 }
 
 /* Announcement Item Cards */

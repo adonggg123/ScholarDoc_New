@@ -348,7 +348,7 @@ async function loadView(viewName) {
     notificationDropdown?.classList.add('hidden');
 
     try {
-        const response = await fetch(`views/${targetView}.html?v=5`);
+        const response = await fetch(`views/${targetView}.html?v=6`);
         if (!response.ok) throw new Error(`View "${targetView}" could not be loaded (HTTP ${response.status}).`);
         const html = await response.text();
 
