@@ -170,6 +170,33 @@ class AcademicTermService {
       debugPrint('AcademicTermService backend sync note: $e');
     }
 
+    // 1b. Try Supabase Registrar notifications registry (system_current_academic_term)
+    try {
+      final client = Supabase.instance.client;
+      final regRes = await client
+          .from('notifications')
+          .select('message, timestamp')
+          .eq('studentId', 'system_current_academic_term')
+          .eq('title', 'current_academic_term')
+          .order('timestamp', ascending: false)
+          .limit(1);
+      if (regRes.isNotEmpty) {
+        final rawMsg = regRes.first['message'];
+        final parsed = rawMsg is String ? jsonDecode(rawMsg) : rawMsg;
+        if (parsed is Map) {
+          final ay = parsed['academicYear']?.toString() ?? parsed['academic_year']?.toString();
+          final sem = parsed['semester']?.toString();
+          if (ay != null && ay.trim().isNotEmpty && sem != null && sem.trim().isNotEmpty) {
+            await setActiveTerm(academicYear: ay, semester: sem);
+            debugPrint('AcademicTermService: Synced active term from notifications registry: AY $ay • $sem');
+            return _currentTerm;
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('AcademicTermService notifications registry sync note: $e');
+    }
+
     // 2. Try Supabase system_settings table
     try {
       final client = Supabase.instance.client;

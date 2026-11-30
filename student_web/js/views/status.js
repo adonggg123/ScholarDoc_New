@@ -8,7 +8,8 @@ import {
     syncActiveTerm,
     termsEqual,
     evaluateSubmissionForTerm,
-    getAvailableTerms
+    getAvailableTerms,
+    onTermUpdated
 } from '../services/academic_term.js';
 import {
     parseDocumentsJson,
@@ -306,8 +307,13 @@ document.getElementById('status-refresh-btn')?.addEventListener('click', async (
 
 const onProfileUpdated = () => renderStatusTracking();
 window.addEventListener('scholardoc:profile-updated', onProfileUpdated);
+const unsubscribeTermUpdates = onTermUpdated(() => {
+    selectedTerm = getCurrentTerm();
+    renderStatusTracking();
+});
 window.registerViewCleanup?.(() => {
     window.removeEventListener('scholardoc:profile-updated', onProfileUpdated);
+    unsubscribeTermUpdates();
 });
 
 // Init

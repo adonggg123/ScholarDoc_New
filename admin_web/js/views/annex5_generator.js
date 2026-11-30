@@ -5084,9 +5084,75 @@ async function populateRegistrarTerms() {
 }
 
 function updateRegistrarActiveTermLabel() {
+    const officialTerm = AcademicYearService.getDefaultTerm();
+    const officialAy = officialTerm?.academicYear || '2026-2027';
+    const officialSem = officialTerm?.semester || '1st Semester';
+
     const lbl = document.getElementById('admin-active-term-label');
     if (lbl) {
-        lbl.textContent = `${selectedAcademicYear} • ${selectedSemester}`;
+        lbl.textContent = `AY ${officialAy} • ${officialSem}`;
+    }
+
+    const setBtn = document.getElementById('admin-btn-set-current-term');
+    const setBtnText = document.getElementById('admin-set-current-term-text');
+    if (setBtn && setBtnText) {
+        const isViewingAll = !selectedAcademicYear || selectedAcademicYear === 'All' || !selectedSemester || selectedSemester === 'All';
+        const isCurrentActive = !isViewingAll && AcademicYearService.termsMatch(selectedAcademicYear, selectedSemester, officialAy, officialSem);
+
+        if (isViewingAll) {
+            setBtn.style.background = 'rgba(100, 116, 139, 0.12)';
+            setBtn.style.color = '#64748B';
+            setBtn.style.borderColor = 'rgba(100, 116, 139, 0.25)';
+            setBtn.style.boxShadow = 'none';
+            setBtnText.textContent = 'Select Specific Term';
+        } else if (isCurrentActive) {
+            setBtn.style.background = 'rgba(16, 185, 129, 0.12)';
+            setBtn.style.color = '#059669';
+            setBtn.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+            setBtn.style.boxShadow = 'none';
+            setBtnText.textContent = 'Current Term Active';
+        } else {
+            setBtn.style.background = 'linear-gradient(135deg, #0F3260, #1E88E5)';
+            setBtn.style.color = '#ffffff';
+            setBtn.style.borderColor = 'rgba(15, 50, 96, 0.25)';
+            setBtn.style.boxShadow = '0 2px 6px rgba(30, 136, 229, 0.25)';
+            setBtnText.textContent = 'Set as Current Term';
+        }
+    }
+}
+
+async function handleSetRegistrarCurrentTerm() {
+    if (!selectedAcademicYear || selectedAcademicYear === 'All' || !selectedSemester || selectedSemester === 'All') {
+        showToast('Please select a specific Academic Year and Semester before setting the Current Term.', 'alert-triangle');
+        return;
+    }
+
+    const btn = document.getElementById('admin-btn-set-current-term');
+    const origText = document.getElementById('admin-set-current-term-text')?.textContent || 'Set as Current Term';
+    if (btn) {
+        btn.disabled = true;
+        btn.style.opacity = '0.75';
+    }
+    const textEl = document.getElementById('admin-set-current-term-text');
+    if (textEl) textEl.textContent = 'Setting & Syncing...';
+
+    try {
+        const updatedBy = window.currentAdmin?.username || window.currentAdmin?.email || 'Registrar';
+        const saved = await AcademicYearService.saveCurrentTerm(selectedAcademicYear, selectedSemester, { updatedBy });
+        selectedAcademicYear = saved.academicYear;
+        selectedSemester = saved.semester;
+        updateRegistrarActiveTermLabel();
+        showToast(`Current Semester & AY set to AY ${saved.academicYear} • ${saved.semester} — synced with Super Admin & Student Grantees.`, 'check-circle');
+    } catch (err) {
+        console.error('Error setting Registrar current term:', err);
+        showToast(err?.message || 'Failed to update Current Semester & Academic Year.', 'alert-triangle');
+        if (textEl) textEl.textContent = origText;
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+        }
+        updateRegistrarActiveTermLabel();
     }
 }
 
@@ -5145,11 +5211,6 @@ async function handleRegistrarTermChange(newAy, newSem) {
         selectSchoolSem.value = selectedSemester;
     }
 
-    // Save as system default term
-    if (selectedAcademicYear && selectedAcademicYear !== 'All' && selectedSemester && selectedSemester !== 'All') {
-        AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester);
-    }
-
     // Reset file upload dropzone UI for the selected term
     uploadedSchoolFile = null;
     const fileInput = document.getElementById('school-file-input');
@@ -5176,6 +5237,7 @@ function setupRegistrarTermListeners() {
     const selectSem = document.getElementById('admin-filter-sem');
     const btnCustom = document.getElementById('admin-btn-custom-term');
     const btnRefresh = document.getElementById('admin-btn-refresh-term');
+    const btnSetCurrentTerm = document.getElementById('admin-btn-set-current-term');
     const btnCloseModal = document.getElementById('admin-btn-close-custom-term');
     const btnCancelModal = document.getElementById('admin-btn-cancel-custom-term');
     const btnSaveModal = document.getElementById('admin-btn-save-custom-term');
@@ -5190,6 +5252,9 @@ function setupRegistrarTermListeners() {
     if (btnCustom) {
         btnCustom.addEventListener('click', () => openRegistrarCustomTermModal('ay'));
     }
+    if (btnSetCurrentTerm) {
+        btnSetCurrentTerm.addEventListener('click', handleSetRegistrarCurrentTerm);
+    }
     if (btnCloseModal) {
         btnCloseModal.addEventListener('click', closeRegistrarCustomTermModal);
     }
@@ -5200,9 +5265,8 @@ function setupRegistrarTermListeners() {
         btnRefresh.addEventListener('click', async () => {
             if (iconRefresh) iconRefresh.style.animation = 'spin 0.8s linear infinite';
             try {
-                if (selectedAcademicYear && selectedAcademicYear !== 'All' && selectedSemester && selectedSemester !== 'All') {
-                    AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester);
-                }
+                await AcademicYearService.fetchSystemDefaultTerm();
+                updateRegistrarActiveTermLabel();
                 await loadInitialData();
                 showToast(`Synchronized database for ${selectedAcademicYear} (${selectedSemester})`, 'check-circle');
             } finally {
@@ -5392,22 +5456,24 @@ function setupRegistrarTermListeners() {
             const selSem = document.getElementById('admin-filter-sem');
             if (selSem && selectedSemester) selSem.value = selectedSemester;
 
-            if (selectedAcademicYear && selectedSemester) {
-                AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester);
-            }
-
             updateRegistrarActiveTermLabel();
-            showToast(`Custom term saved: ${selectedAcademicYear} • ${selectedSemester}`, 'check-circle');
+            showToast(`Custom term added: ${selectedAcademicYear} • ${selectedSemester}. Click "Set as Current Term" to make it the active submission period.`, 'check-circle');
             await loadInitialData();
         });
     }
 
-    // Subscribe to cross-interface updates
-    AcademicYearService.onTermsUpdated(async () => {
+    // Subscribe to cross-interface updates (clean up prior view listeners to avoid duplicates)
+    if (typeof window.__adminAnnexTermsUnsub === 'function') {
+        try { window.__adminAnnexTermsUnsub(); } catch (_) { }
+    }
+    window.__adminAnnexTermsUnsub = AcademicYearService.onTermsUpdated(async () => {
         await populateRegistrarTerms();
     });
 
-    AcademicYearService.onDefaultTermUpdated(async (newTerm) => {
+    if (typeof window.__adminAnnexDefaultTermUnsub === 'function') {
+        try { window.__adminAnnexDefaultTermUnsub(); } catch (_) { }
+    }
+    window.__adminAnnexDefaultTermUnsub = AcademicYearService.onDefaultTermUpdated(async (newTerm) => {
         if (newTerm?.academicYear) selectedAcademicYear = newTerm.academicYear;
         if (newTerm?.semester) selectedSemester = newTerm.semester;
         await populateRegistrarTerms();
@@ -5418,6 +5484,13 @@ function setupRegistrarTermListeners() {
 
 // Initial Setup & Load
 setupRegistrarTermListeners();
-populateRegistrarTerms().then(() => {
-    loadInitialData();
-});
+AcademicYearService.fetchSystemDefaultTerm()
+    .then((sysTerm) => {
+        if (sysTerm?.academicYear && sysTerm.academicYear !== 'All') selectedAcademicYear = sysTerm.academicYear;
+        if (sysTerm?.semester && sysTerm.semester !== 'All') selectedSemester = sysTerm.semester;
+    })
+    .catch(() => {})
+    .then(() => populateRegistrarTerms())
+    .then(() => {
+        loadInitialData();
+    });

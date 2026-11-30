@@ -4,8 +4,73 @@
             <h2
                 style="margin: 0 0 4px 0; font-size: 24px; font-weight: 800; color: var(--primary-color); letter-spacing: -0.5px;">
                 System Settings</h2>
-            <p style="margin: 0; color: var(--text-secondary); font-size: 13px; font-weight: 500;">Manage platform
-                credentials, administrator accounts, and security preferences.</p>
+            <p style="margin: 0; color: var(--text-secondary); font-size: 13px; font-weight: 500;">Manage active
+                academic period, platform credentials, administrator accounts, and security preferences.</p>
+        </div>
+    </div>
+
+    <!-- Current Academic Year & Semester (Required Submission Period) -->
+    <div class="card" id="registrar-current-term-card"
+        style="box-shadow: 0 4px 16px rgba(0,0,0,0.06); border: 1px solid var(--border-color); border-top: 4px solid #1E88E5; border-radius: 16px; padding: 24px;">
+        <div
+            style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin-bottom: 18px;">
+            <div>
+                <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 4px;">
+                    <div
+                        style="width: 36px; height: 36px; border-radius: 10px; background: rgba(30, 136, 229, 0.12); display: flex; align-items: center; justify-content: center;">
+                        <i class="icon-calendar" style="font-size: 20px; color: #1E88E5;"></i>
+                    </div>
+                    <h3
+                        style="margin: 0; font-size: 18px; font-weight: 800; color: var(--text-primary); letter-spacing: -0.3px;">
+                        Current Semester &amp; Academic Year</h3>
+                </div>
+                <p style="margin: 0; font-size: 13px; color: var(--text-secondary);">
+                    Set the active Academic Year and Semester used as the <strong>required submission period</strong> for student grantees. Changes automatically synchronize with the Super Admin Student Grantees page and Student Portal.
+                </p>
+            </div>
+            <span id="settings-current-term-badge"
+                style="display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 999px; font-size: 12px; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); white-space: nowrap;">
+                <i class="icon-check-circle-2" style="font-size: 14px;"></i>
+                <span>Active Period: <strong id="settings-current-term-label">AY 2026-2027 • 1st Semester</strong></span>
+            </span>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: end;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+                <label for="settings-current-ay"
+                    style="font-size: 12px; font-weight: 700; color: var(--text-primary);">Current Academic Year (AY)</label>
+                <select id="settings-current-ay"
+                    style="width: 100%; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; font-family: inherit; outline: none; background: var(--surface-color, rgba(0,0,0,0.02)); color: var(--text-primary); cursor: pointer;">
+                    <option value="2026-2027">2026-2027</option>
+                    <option value="2025-2026">2025-2026</option>
+                    <option value="2024-2025">2024-2025</option>
+                    <option value="custom">+ Custom Academic Year...</option>
+                </select>
+                <input type="text" id="settings-custom-ay-input" placeholder="e.g. 2027-2028"
+                    style="display: none; width: 100%; padding: 9px 12px; border: 1px solid #1E88E5; border-radius: 10px; font-size: 13px; font-family: inherit; outline: none; background: var(--surface-color); color: var(--text-primary);">
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+                <label for="settings-current-sem"
+                    style="font-size: 12px; font-weight: 700; color: var(--text-primary);">Current Semester</label>
+                <select id="settings-current-sem"
+                    style="width: 100%; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; font-family: inherit; outline: none; background: var(--surface-color, rgba(0,0,0,0.02)); color: var(--text-primary); cursor: pointer;">
+                    <option value="1st Semester">1st Semester</option>
+                    <option value="2nd Semester">2nd Semester</option>
+                    <option value="Summer / Midyear">Summer / Midyear</option>
+                    <option value="custom">+ Custom Semester...</option>
+                </select>
+                <input type="text" id="settings-custom-sem-input" placeholder="e.g. Summer / Midyear"
+                    style="display: none; width: 100%; padding: 9px 12px; border: 1px solid #1E88E5; border-radius: 10px; font-size: 13px; font-family: inherit; outline: none; background: var(--surface-color); color: var(--text-primary);">
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+                <button type="button" id="btn-save-current-term" class="btn-primary-action"
+                    style="padding: 11px 20px; border-radius: 10px; border: none; background: linear-gradient(135deg, #0F3260, #1E88E5); color: white; font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s; box-shadow: 0 3px 10px rgba(30,136,229,0.25); height: 42px;">
+                    <i class="icon-check-circle-2" style="font-size: 16px;"></i>
+                    <span>Set as Current Term</span>
+                </button>
+            </div>
         </div>
     </div>
 

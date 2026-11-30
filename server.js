@@ -197,43 +197,178 @@ function saveSystemSettings(updates = {}) {
 }
 
 // Load cached system settings from local disk if available
+let hasPersistedDiskTerm = false;
 try {
-    const localSettings = getSystemSettings();
-    if (localSettings.academicYear) activeAcademicYear = String(localSettings.academicYear).trim();
-    if (localSettings.semester) activeSemester = String(localSettings.semester).trim();
-    console.log(`[Academic Term] Initialized from local system_settings.json: AY ${activeAcademicYear} • ${activeSemester}`);
+    const settingsPath = path.join(__dirname, 'system_settings.json');
+    if (fs.existsSync(settingsPath)) {
+        const localSettings = getSystemSettings();
+        if (localSettings.academicYear) {
+            activeAcademicYear = String(localSettings.academicYear).trim();
+            hasPersistedDiskTerm = true;
+        }
+        if (localSettings.semester) {
+            activeSemester = String(localSettings.semester).trim();
+            hasPersistedDiskTerm = true;
+        }
+        console.log(`[Academic Term] Initialized from local system_settings.json: AY ${activeAcademicYear} • ${activeSemester}`);
+    }
 } catch (e) {
     console.warn('[Academic Term] Could not read local system_settings.json:', e.message);
 }
 
-// Dynamic academic period synchronization with Supabase
-async function syncAcademicTermFromDb() {
+const CURRENT_TERM_REGISTRY_STUDENT_ID = 'system_current_academic_term';
+const CURRENT_TERM_REGISTRY_TITLE = 'current_academic_term';
+
+async function persistAcademicTermToNotificationsRegistry(academicYear, semester, updatedBy = 'Registrar') {
+    const ay = String(academicYear || '').trim();
+    const sem = String(semester || '').trim();
+    if (!ay || !sem) return false;
     try {
         const headers = {
             'apikey': SUPABASE_ANON_KEY,
             'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
             'Content-Type': 'application/json'
         };
-        // 1. Try system_settings
+        const nowIso = new Date().toISOString();
+        // Clean previous registry rows to keep a single authoritative entry
+        try {
+            await fetch(
+                `${SUPABASE_REST_URL}/notifications?studentId=eq.${encodeURIComponent(CURRENT_TERM_REGISTRY_STUDENT_ID)}&title=eq.${encodeURIComponent(CURRENT_TERM_REGISTRY_TITLE)}`,
+                { method: 'DELETE', headers }
+            );
+        } catch (_) {}
+
+        const payload = JSON.stringify({
+            academicYear: ay,
+            semester: sem,
+            updatedAt: nowIso,
+            updatedBy: String(updatedBy || 'Registrar')
+        });
+
+        const insRes = await fetch(`${SUPABASE_REST_URL}/notifications`, {
+            method: 'POST',
+            headers: { ...headers, 'Prefer': 'return=minimal' },
+            body: JSON.stringify([{
+                studentId: CURRENT_TERM_REGISTRY_STUDENT_ID,
+                title: CURRENT_TERM_REGISTRY_TITLE,
+                message: payload,
+                type: 'system_config',
+                isRead: true,
+                timestamp: nowIso
+            }])
+        });
+        return insRes.ok;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function fetchAcademicTermFromNotificationsRegistry() {
+    try {
+        const headers = {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+        };
+        const res = await fetch(
+            `${SUPABASE_REST_URL}/notifications?select=message,timestamp&studentId=eq.${encodeURIComponent(CURRENT_TERM_REGISTRY_STUDENT_ID)}&title=eq.${encodeURIComponent(CURRENT_TERM_REGISTRY_TITLE)}&order=timestamp.desc&limit=1`,
+            { headers }
+        );
+        if (!res.ok) return null;
+        const rows = await res.json();
+        if (!Array.isArray(rows) || rows.length === 0) return null;
+        const raw = rows[0].message;
+        const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        const ay = String(parsed?.academicYear || parsed?.academic_year || '').trim();
+        const sem = String(parsed?.semester || '').trim();
+        if (!ay || !sem) return null;
+        return {
+            academicYear: ay,
+            semester: sem,
+            updatedAt: parsed?.updatedAt || parsed?.updated_at || rows[0].timestamp || null,
+            updatedBy: parsed?.updatedBy || 'Registrar'
+        };
+    } catch (_) {
+        return null;
+    }
+}
+
+// Dynamic academic period synchronization with Supabase
+async function syncAcademicTermFromDb() {
+    const candidates = [];
+
+    // 1. Check authoritative Registrar term registry in notifications
+    try {
+        const regTerm = await fetchAcademicTermFromNotificationsRegistry();
+        if (regTerm && regTerm.academicYear && regTerm.semester) {
+            candidates.push({
+                academicYear: regTerm.academicYear,
+                semester: regTerm.semester,
+                updatedAt: regTerm.updatedAt ? new Date(regTerm.updatedAt).getTime() : 0,
+                source: 'notifications_registry'
+            });
+        }
+    } catch (_) {}
+
+    // 2. Check system_settings table
+    try {
+        const headers = {
+            'apikey': SUPABASE_ANON_KEY,
+            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+            'Content-Type': 'application/json'
+        };
         const res = await fetch(`${SUPABASE_REST_URL}/system_settings?key=in.(current_academic_year,current_semester,academic_term)`, { headers });
         if (res.ok) {
             const data = await res.json();
             if (Array.isArray(data) && data.length > 0) {
+                let sAy = '';
+                let sSem = '';
+                let sUpdated = 0;
                 for (const row of data) {
-                    if (row.key === 'current_academic_year' && row.value) activeAcademicYear = String(row.value).trim();
-                    if (row.key === 'current_semester' && row.value) activeSemester = String(row.value).trim();
-                    if (row.key === 'academic_term' && typeof row.value === 'object') {
-                        if (row.value.academic_year) activeAcademicYear = String(row.value.academic_year).trim();
-                        if (row.value.semester) activeSemester = String(row.value.semester).trim();
+                    if (row.key === 'current_academic_year' && row.value) sAy = String(row.value).trim();
+                    if (row.key === 'current_semester' && row.value) sSem = String(row.value).trim();
+                    if (row.key === 'academic_term' && row.value) {
+                        const val = typeof row.value === 'string' ? (() => { try { return JSON.parse(row.value); } catch (_) { return null; } })() : row.value;
+                        if (val && typeof val === 'object') {
+                            if (val.academic_year || val.academicYear) sAy = String(val.academic_year || val.academicYear).trim();
+                            if (val.semester) sSem = String(val.semester).trim();
+                            if (val.updated_at || val.updatedAt) {
+                                const ts = new Date(val.updated_at || val.updatedAt).getTime();
+                                if (!isNaN(ts)) sUpdated = ts;
+                            }
+                        }
                     }
                 }
-                console.log(`[Academic Term] Synchronized from system_settings: AY ${activeAcademicYear} • ${activeSemester}`);
-                return;
+                if (sAy && sSem) {
+                    candidates.push({
+                        academicYear: sAy,
+                        semester: sSem,
+                        updatedAt: sUpdated,
+                        source: 'system_settings'
+                    });
+                }
             }
         }
     } catch (_) {}
 
-    // 2. Fallback to latest annex_form_2 record configured by Super Admin/Registrar
+    if (candidates.length > 0) {
+        candidates.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+        const winner = candidates[0];
+        activeAcademicYear = winner.academicYear;
+        activeSemester = winner.semester;
+        try {
+            saveSystemSettings({ academicYear: activeAcademicYear, semester: activeSemester });
+        } catch (_) {}
+        console.log(`[Academic Term] Synchronized from ${winner.source}: AY ${activeAcademicYear} • ${activeSemester}`);
+        return;
+    }
+
+    // Preserve explicit local system_settings.json value rather than overwriting with legacy rows
+    if (hasPersistedDiskTerm) {
+        return;
+    }
+
+    // 3. Fallback to latest annex_form_2 record configured by Super Admin/Registrar
     try {
         const headers = {
             'apikey': SUPABASE_ANON_KEY,
@@ -253,7 +388,7 @@ async function syncAcademicTermFromDb() {
         }
     } catch (_) {}
 
-    // 3. Fallback to latest student_grantees record
+    // 4. Fallback to latest student_grantees record
     try {
         const headers = {
             'apikey': SUPABASE_ANON_KEY,
@@ -7170,7 +7305,11 @@ const server = http.createServer(async (req, res) => {
 
     // ── API: Get Current Academic Period ─────────────────────────────────
     if (urlPath === '/api/academic-term/current' && req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Access-Control-Allow-Origin': '*',
+            'Cache-Control': 'no-store, no-cache, must-revalidate'
+        });
         res.end(JSON.stringify({
             academicYear: activeAcademicYear,
             semester: activeSemester,
@@ -7619,9 +7758,11 @@ const server = http.createServer(async (req, res) => {
         req.on('data', chunk => body += chunk);
         req.on('end', async () => {
             try {
-                const { academicYear, semester } = JSON.parse(body || '{}');
+                const { academicYear, semester, updatedBy } = JSON.parse(body || '{}');
                 if (academicYear) activeAcademicYear = String(academicYear).trim();
                 if (semester) activeSemester = String(semester).trim();
+                hasPersistedDiskTerm = true;
+                const updatedAt = new Date().toISOString();
 
                 // Persist to local disk system_settings.json preserving appearance
                 try {
@@ -7632,6 +7773,9 @@ const server = http.createServer(async (req, res) => {
                 } catch (fsErr) {
                     console.warn('[Academic Term] Could not save system_settings.json:', fsErr.message);
                 }
+
+                // Persist to Supabase notifications registry (guaranteed writable + Realtime enabled)
+                await persistAcademicTermToNotificationsRegistry(activeAcademicYear, activeSemester, updatedBy || 'Registrar');
 
                 // Persist to Supabase system_settings
                 try {
@@ -7649,17 +7793,23 @@ const server = http.createServer(async (req, res) => {
                             value: {
                                 academic_year: activeAcademicYear,
                                 semester: activeSemester,
-                                updated_at: new Date().toISOString()
+                                updated_at: updatedAt,
+                                updated_by: updatedBy || 'Registrar'
                             }
                         })
                     });
                 } catch (_) { }
 
-                res.writeHead(200, { 'Content-Type': 'application/json' });
+                res.writeHead(200, {
+                    'Content-Type': 'application/json',
+                    'Access-Control-Allow-Origin': '*',
+                    'Cache-Control': 'no-store'
+                });
                 res.end(JSON.stringify({
                     success: true,
                     academicYear: activeAcademicYear,
                     semester: activeSemester,
+                    updatedAt,
                     displayString: `AY ${activeAcademicYear} • ${activeSemester}`
                 }));
             } catch (e) {

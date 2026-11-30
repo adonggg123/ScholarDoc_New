@@ -1,4 +1,6 @@
 // js/views/settings.js
+import { AcademicYearService } from '../services/academic_year_service.js';
+
 const supabase = window.supabaseClient;
 const SUPABASE_URL = 'https://ywavesulvkqwpsejprxp.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3YXZlc3Vsdmtxd3BzZWpwcnhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNTQ5NjcsImV4cCI6MjA5NjgzMDk2N30.2PdPn3Z88Hn0q_1AUlSFjv94wxKSvZaPa_fi2umKHbk';
@@ -666,10 +668,158 @@ function setupListeners() {
         });
     }
 
+    // Current Semester & Academic Year (Required Submission Period) controls
+    const selCurrentAy = document.getElementById('settings-current-ay');
+    const customAyInput = document.getElementById('settings-custom-ay-input');
+    const selCurrentSem = document.getElementById('settings-current-sem');
+    const customSemInput = document.getElementById('settings-custom-sem-input');
+    const btnSaveCurrentTerm = document.getElementById('btn-save-current-term');
+
+    if (selCurrentAy && customAyInput) {
+        selCurrentAy.addEventListener('change', () => {
+            const isCustom = selCurrentAy.value === 'custom';
+            customAyInput.style.display = isCustom ? 'block' : 'none';
+            if (isCustom) customAyInput.focus();
+        });
+    }
+    if (selCurrentSem && customSemInput) {
+        selCurrentSem.addEventListener('change', () => {
+            const isCustom = selCurrentSem.value === 'custom';
+            customSemInput.style.display = isCustom ? 'block' : 'none';
+            if (isCustom) customSemInput.focus();
+        });
+    }
+    if (btnSaveCurrentTerm) {
+        btnSaveCurrentTerm.addEventListener('click', handleSaveCurrentTerm);
+    }
+
 }
+
+async function loadCurrentTermSettings(overrideTerm = null) {
+    const selAy = document.getElementById('settings-current-ay');
+    const selSem = document.getElementById('settings-current-sem');
+    const customAyInput = document.getElementById('settings-custom-ay-input');
+    const customSemInput = document.getElementById('settings-custom-sem-input');
+    const termLabel = document.getElementById('settings-current-term-label');
+    if (!selAy || !selSem) return;
+
+    try {
+        const activeTerm = overrideTerm || await AcademicYearService.fetchSystemDefaultTerm();
+        const [years, semesters] = await Promise.all([
+            AcademicYearService.getAcademicYears(),
+            AcademicYearService.getSemesters()
+        ]);
+
+        const activeAy = AcademicYearService.normalizeAcademicYear(activeTerm?.academicYear || '2026-2027');
+        const activeSem = AcademicYearService.normalizeSemester(activeTerm?.semester || '1st Semester');
+
+        const mergedYears = Array.from(new Set([activeAy, ...(years || [])].filter(Boolean)));
+        mergedYears.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+        const mergedSems = Array.from(new Set([...(semesters || []), activeSem].filter(Boolean)));
+
+        selAy.innerHTML = mergedYears
+            .map(y => `<option value="${y}" ${y === activeAy ? 'selected' : ''}>${y}</option>`)
+            .join('') + '<option value="custom">+ Custom Academic Year...</option>';
+        selAy.value = activeAy;
+
+        selSem.innerHTML = mergedSems
+            .map(s => `<option value="${s}" ${s === activeSem ? 'selected' : ''}>${s}</option>`)
+            .join('') + '<option value="custom">+ Custom Semester...</option>';
+        selSem.value = activeSem;
+
+        if (customAyInput) {
+            customAyInput.style.display = 'none';
+            customAyInput.value = '';
+        }
+        if (customSemInput) {
+            customSemInput.style.display = 'none';
+            customSemInput.value = '';
+        }
+        if (termLabel) {
+            termLabel.textContent = `AY ${activeAy} • ${activeSem}`;
+        }
+        if (window.lucide) window.lucide.createIcons();
+    } catch (err) {
+        console.warn('[Settings] Could not load current academic term settings:', err);
+    }
+}
+
+async function handleSaveCurrentTerm() {
+    const selAy = document.getElementById('settings-current-ay');
+    const selSem = document.getElementById('settings-current-sem');
+    const customAyInput = document.getElementById('settings-custom-ay-input');
+    const customSemInput = document.getElementById('settings-custom-sem-input');
+    const btn = document.getElementById('btn-save-current-term');
+
+    let chosenAy = selAy ? selAy.value : '';
+    let chosenSem = selSem ? selSem.value : '';
+
+    if (chosenAy === 'custom') {
+        chosenAy = (customAyInput?.value || '').trim();
+        if (!chosenAy) {
+            showToast('Please enter a custom Academic Year (e.g. 2027-2028).', 'error');
+            customAyInput?.focus();
+            return;
+        }
+        chosenAy = await AcademicYearService.addCustomAcademicYear(chosenAy);
+    }
+
+    if (chosenSem === 'custom') {
+        chosenSem = (customSemInput?.value || '').trim();
+        if (!chosenSem) {
+            showToast('Please enter a custom Semester name.', 'error');
+            customSemInput?.focus();
+            return;
+        }
+        chosenSem = await AcademicYearService.addCustomSemester(chosenSem);
+    }
+
+    chosenAy = AcademicYearService.normalizeAcademicYear(chosenAy);
+    chosenSem = AcademicYearService.normalizeSemester(chosenSem);
+
+    if (!chosenAy || !chosenSem || chosenAy === 'All' || chosenSem === 'All') {
+        showToast('Please select both a valid Academic Year and Semester.', 'error');
+        return;
+    }
+
+    const origHtml = btn ? btn.innerHTML : '';
+    if (btn) {
+        btn.disabled = true;
+        btn.style.opacity = '0.75';
+        btn.innerHTML = '<i class="icon-loader" style="font-size: 15px; animation: spin 1s linear infinite;"></i><span>Saving &amp; Syncing...</span>';
+    }
+
+    try {
+        const updatedBy = window.currentAdmin?.username || window.currentAdmin?.email || 'Registrar';
+        const saved = await AcademicYearService.saveCurrentTerm(chosenAy, chosenSem, { updatedBy });
+        await loadCurrentTermSettings(saved);
+        showToast(`Current submission period set to AY ${saved.academicYear} • ${saved.semester} — synced with Super Admin and Student Grantees.`, 'success');
+    } catch (err) {
+        console.error('[Settings] Error saving current academic term:', err);
+        showToast(err?.message || 'Failed to save Current Semester & Academic Year.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.style.opacity = '1';
+            btn.innerHTML = origHtml;
+            if (window.lucide) window.lucide.createIcons();
+        }
+    }
+}
+
+if (typeof window.__registrarSettingsTermUnsub === 'function') {
+    try { window.__registrarSettingsTermUnsub(); } catch (_) {}
+    window.__registrarSettingsTermUnsub = null;
+}
+window.__registrarSettingsTermUnsub = AcademicYearService.onDefaultTermUpdated((newTerm) => {
+    if (newTerm?.academicYear && newTerm?.semester) {
+        loadCurrentTermSettings(newTerm);
+    }
+});
 
 // Init
 setupListeners();
+loadCurrentTermSettings();
 loadAdminsData();
 loadNotificationSettings();
 

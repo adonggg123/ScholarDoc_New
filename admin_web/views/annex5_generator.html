@@ -185,12 +185,21 @@
                 <i id="admin-icon-refresh-term" class="icon-refresh-cw" style="font-size: 12px;"></i>
                 <span>Sync Term</span>
             </button>
+
+            <!-- Set as Current Required Submission Term Button -->
+            <button id="admin-btn-set-current-term" type="button"
+                title="Set the selected Academic Year and Semester as the official required submission period for Student Grantees and sync with Super Admin"
+                style="display: inline-flex; align-items: center; gap: 6px; background: linear-gradient(135deg, #0F3260, #1E88E5); color: #ffffff; border: 1px solid rgba(15, 50, 96, 0.25); border-radius: 10px; padding: 6px 13px; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.2s ease; box-shadow: 0 2px 6px rgba(30, 136, 229, 0.2);">
+                <i class="icon-check-circle-2" style="font-size: 12px;"></i>
+                <span id="admin-set-current-term-text">Set as Current Term</span>
+            </button>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 8px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
             <span id="admin-term-status-badge"
-                style="font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 20px; background: rgba(16,185,129,0.1); color: #10b981; display: inline-flex; align-items: center; gap: 5px;">
-                <i class="icon-check-circle-2" style="font-size: 13px;"></i> Active Term: <strong id="admin-active-term-label">2026-2027 • 1st Semester</strong>
+                title="Official Current Semester & Academic Year required for Student Grantee submissions (synced with Super Admin)"
+                style="font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 20px; background: rgba(16,185,129,0.1); color: #059669; border: 1px solid rgba(16,185,129,0.25); display: inline-flex; align-items: center; gap: 5px;">
+                <i class="icon-check-circle-2" style="font-size: 13px;"></i> Current Submission Period: <strong id="admin-active-term-label">AY 2026-2027 • 1st Semester</strong>
             </span>
         </div>
     </div>

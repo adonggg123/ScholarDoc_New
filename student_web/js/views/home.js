@@ -5,7 +5,8 @@
 import {
     getCurrentTerm,
     syncActiveTerm,
-    evaluateSubmissionForTerm
+    evaluateSubmissionForTerm,
+    onTermUpdated
 } from '../services/academic_term.js';
 import {
     getStudentDisplayName,
@@ -321,6 +322,7 @@ document.getElementById('home-refresh-btn')?.addEventListener('click', async () 
 
 const onProfileUpdated = () => renderStudentOverview();
 window.addEventListener('scholardoc:profile-updated', onProfileUpdated);
+const unsubscribeTermUpdates = onTermUpdated(() => renderStudentOverview());
 
 window.registerViewCleanup?.(() => {
     if (announcementsChannel && sb) {
@@ -328,6 +330,7 @@ window.registerViewCleanup?.(() => {
         announcementsChannel = null;
     }
     window.removeEventListener('scholardoc:profile-updated', onProfileUpdated);
+    unsubscribeTermUpdates();
 });
 
 // ─── Init ───────────────────────────────────────────────────────────────────
