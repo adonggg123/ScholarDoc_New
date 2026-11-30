@@ -24,8 +24,16 @@
                 </p>
             </div>
 
-            <!-- Upper Action Buttons: Refresh & Auto-Fill Exports -->
+            <!-- Upper Action Buttons: View All, Refresh & Auto-Fill Exports -->
             <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                <button id="btn-view-all-records" type="button"
+                    title="View all Form 2 and Form 3 records across all school years, semesters, programs, and batches"
+                    style="background: rgba(15,50,96,0.08); color: var(--primary-color); border: 1.5px solid rgba(15,50,96,0.18); border-radius: 12px; padding: 8px 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; transition: all 0.2s ease;">
+                    <i class="icon-users" style="font-size: 14px;"></i>
+                    <span>View All</span>
+                    <span id="view-all-records-count"
+                        style="padding: 1px 7px; border-radius: 999px; background: rgba(15,50,96,0.12); font-size: 11px; font-weight: 800;">0</span>
+                </button>
                 <button id="btn-view-refresh" class="icon-btn" title="Refresh records from Supabase"
                     style="background: rgba(0,0,0,0.04); border-radius: 12px; padding: 9px 12px; border: 1px solid var(--border-color); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-primary); transition: all 0.2s ease;">
                     <i id="icon-view-refresh" class="icon-refresh-cw" style="font-size: 14px;"></i>
@@ -43,8 +51,8 @@
         </div>
 
         <!-- Filter Controls Bar -->
-        <div
-            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; align-items: center; background: rgba(0,0,0,0.02); padding: 12px 16px; border-radius: 14px; border: 1px solid var(--border-color);">
+        <div id="view-filter-controls-bar"
+            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; align-items: end; background: rgba(0,0,0,0.02); padding: 14px 16px; border-radius: 14px; border: 1px solid var(--border-color);">
             <!-- 1. School Year / Academic Year Filter -->
             <div style="display: flex; flex-direction: column; gap: 4px;">
                 <label
@@ -79,22 +87,46 @@
                 </select>
             </div>
 
-            <!-- 3. TES Batch Filter -->
+            <!-- 3. Scholarship Program Filter -->
             <div style="display: flex; flex-direction: column; gap: 4px;">
                 <label
                     style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
-                    <i class="icon-layers" style="font-size: 12px; color: #FF8F00;"></i> TES BATCH
+                    <i class="icon-award" style="font-size: 12px; color: #059669;"></i> SCHOLARSHIP PROGRAM
                 </label>
-                <select id="view-filter-batch"
+                <select id="view-filter-scholarship"
+                    title="Filter records by Scholarship Program"
                     style="width: 100%; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
-                    <option value="All">All Batches</option>
-                    <option value="1">Batch 1</option>
-                    <option value="2">Batch 2</option>
-                    <option value="3">Batch 3</option>
+                    <option value="All">All Scholarship Programs</option>
+                    <option value="CHED TES">CHED TES</option>
+                    <option value="TDP">TDP</option>
+                    <option value="STUFAP">STUFAP</option>
                 </select>
             </div>
 
-            <!-- 4. Degree Program Filter -->
+            <!-- 4. Batch Filter -->
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+                <label
+                    style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
+                    <i class="icon-layers" style="font-size: 12px; color: #7c3aed;"></i> BATCH
+                </label>
+                <select id="view-filter-batch"
+                    title="Filter records by Batch"
+                    style="width: 100%; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
+                    <option value="All">All Batches</option>
+                    <option value="1.1">Batch 1.1</option>
+                    <option value="1.2">Batch 1.2</option>
+                    <option value="1.3">Batch 1.3</option>
+                    <option value="1.4">Batch 1.4</option>
+                    <option value="1.5">Batch 1.5</option>
+                    <option value="2.1">Batch 2.1</option>
+                    <option value="2.2">Batch 2.2</option>
+                    <option value="2.3">Batch 2.3</option>
+                    <option value="3.1">Batch 3.1</option>
+                    <option value="3.2">Batch 3.2</option>
+                </select>
+            </div>
+
+            <!-- 5. Degree Program Filter -->
             <div style="display: flex; flex-direction: column; gap: 4px;">
                 <label
                     style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
@@ -106,18 +138,88 @@
                 </select>
             </div>
 
-            <!-- 5. Real-Time Search -->
-            <div style="display: flex; flex-direction: column; gap: 4px; grid-column: 1 / -1;">
+            <!-- 6. Year Level Filter -->
+            <div style="display: flex; flex-direction: column; gap: 4px;">
                 <label
                     style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
-                    <i class="icon-search" style="font-size: 12px; color: var(--primary-color);"></i> QUICK SEARCH
+                    <i class="icon-graduation-cap" style="font-size: 12px; color: #0284c7;"></i> YEAR LEVEL
                 </label>
+                <select id="view-filter-year"
+                    title="Filter records by student year level"
+                    style="width: 100%; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
+                    <option value="All">All Year Levels</option>
+                    <option value="1">1st Year</option>
+                    <option value="2">2nd Year</option>
+                    <option value="3">3rd Year</option>
+                    <option value="4">4th Year</option>
+                    <option value="5">5th Year</option>
+                </select>
+            </div>
+
+            <!-- 7. Sex Filter -->
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+                <label
+                    style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
+                    <i class="icon-user" style="font-size: 12px; color: #ec4899;"></i> SEX
+                </label>
+                <select id="view-filter-sex"
+                    title="Filter records by sex"
+                    style="width: 100%; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
+                    <option value="All">All</option>
+                    <option value="M">Male</option>
+                    <option value="F">Female</option>
+                </select>
+            </div>
+
+            <!-- 8. Sort Selector -->
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+                <label
+                    style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
+                    <i class="icon-arrow-up-down" style="font-size: 12px; color: var(--primary-color);"></i> SORT BY
+                </label>
+                <select id="view-sort-select"
+                    title="Sort displayed Form 2 and Form 3 records"
+                    style="width: 100%; padding: 9px 12px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; font-weight: 600; color: var(--text-primary); background: var(--surface-color, #ffffff); cursor: pointer; outline: none;">
+                    <option value="default" selected>Control No. (Default)</option>
+                    <option value="name-asc">Last Name (A–Z)</option>
+                    <option value="name-desc">Last Name (Z–A)</option>
+                    <option value="batch-asc">Batch (Ascending)</option>
+                    <option value="program-asc">Degree Program (A–Z)</option>
+                    <option value="year-asc">Year Level</option>
+                    <option value="term-desc">Academic Period</option>
+                </select>
+            </div>
+
+            <!-- 9. Real-Time Search, Match Count & Reset Filters -->
+            <div style="display: flex; flex-direction: column; gap: 6px; grid-column: 1 / -1;">
+                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                    <label
+                        style="font-size: 11px; font-weight: 700; color: var(--text-secondary); display: flex; align-items: center; gap: 4px;">
+                        <i class="icon-search" style="font-size: 12px; color: var(--primary-color);"></i> QUICK SEARCH
+                    </label>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span id="view-filter-count-pill"
+                            style="display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; background: rgba(15, 50, 96, 0.08); color: var(--primary-color); font-size: 11px; font-weight: 700; white-space: nowrap;">
+                            0 records
+                        </span>
+                        <button id="btn-view-reset-filters" type="button"
+                            title="Reset scholarship, batch, program, year, sex, status, sort, and search filters"
+                            style="display: none; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.25); background: rgba(239, 68, 68, 0.08); color: #dc2626; font-size: 11px; font-weight: 700; cursor: pointer; transition: all 0.2s ease;">
+                            <i class="icon-rotate-ccw" style="font-size: 11px;"></i>
+                            <span>Reset Filters</span>
+                        </button>
+                    </div>
+                </div>
                 <div style="position: relative; width: 100%;">
                     <i class="icon-search"
                         style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-secondary); font-size: 14px;"></i>
                     <input type="text" id="view-search-input"
-                        placeholder="Search by student no, full name, course/degree, control no, or TES SA number..."
-                        style="width: 100%; padding: 10px 14px 10px 38px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; outline: none; background: var(--surface-color, #ffffff);">
+                        placeholder="Search by student no, full name, scholarship, batch, degree program, year, status, control no, or term..."
+                        style="width: 100%; padding: 10px 36px 10px 38px; border: 1px solid var(--border-color); border-radius: 10px; font-size: 12px; outline: none; background: var(--surface-color, #ffffff); color: var(--text-primary);">
+                    <button id="btn-view-clear-search" type="button" title="Clear search"
+                        style="display: none; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); border: none; background: transparent; color: #94a3b8; cursor: pointer; padding: 2px; line-height: 1;">
+                        <i class="icon-x" style="font-size: 13px;"></i>
+                    </button>
                 </div>
             </div>
         </div>

@@ -65,6 +65,17 @@ let filterScholarship = null;
 let filterBatch = null;
 let selectedFilterScholarship = 'All Programs';
 let selectedFilterBatch = 'All Batches';
+let searchMasterlistInput = null;
+let btnClearMasterlistSearch = null;
+let filterMasterlistStatus = null;
+let sortMasterlistSelect = null;
+let masterlistFilterCountPill = null;
+let btnResetMasterlistFilters = null;
+let btnViewAllGrantees = null;
+let elViewAllGranteesCount = null;
+let selectedMasterlistSearch = '';
+let selectedFilterStatus = 'all';
+let selectedMasterlistSort = 'default';
 let availableScholarshipPrograms = ['CHED TES', 'TDP', 'STUFAP'];
 const MASTERLIST_META_REGISTRY_STUDENT_ID = 'admin_masterlist_meta_registry';
 const MASTERLIST_TERM_FILTERS_STORAGE_KEY = 'scholardoc_masterlist_term_filters';
@@ -603,6 +614,125 @@ function getActiveBatchFilter() {
     return selectedFilterBatch || 'All Batches';
 }
 
+function getActiveStatusFilter() {
+    if (typeof filterMasterlistStatus !== 'undefined' && filterMasterlistStatus && filterMasterlistStatus.value) {
+        return filterMasterlistStatus.value.trim();
+    }
+    return (typeof selectedFilterStatus !== 'undefined' && selectedFilterStatus) ? selectedFilterStatus : 'all';
+}
+
+function getActiveMasterlistSearch() {
+    if (typeof searchMasterlistInput !== 'undefined' && searchMasterlistInput) {
+        return searchMasterlistInput.value.trim();
+    }
+    return (typeof selectedMasterlistSearch !== 'undefined' && selectedMasterlistSearch) ? selectedMasterlistSearch.trim() : '';
+}
+
+function getActiveMasterlistSort() {
+    if (typeof sortMasterlistSelect !== 'undefined' && sortMasterlistSelect && sortMasterlistSelect.value) {
+        return sortMasterlistSelect.value.trim();
+    }
+    return (typeof selectedMasterlistSort !== 'undefined' && selectedMasterlistSort) ? selectedMasterlistSort : 'default';
+}
+
+function isMasterlistStatusMatch(record, statusFilter) {
+    if (!statusFilter || statusFilter === 'all') return true;
+    const isFlagged = Boolean(record?.isDuplicate || record?.hasScholarshipConflict);
+    if (statusFilter === 'valid') return !isFlagged;
+    if (statusFilter === 'flagged') return isFlagged;
+    return true;
+}
+
+function isMasterlistSearchMatch(record, query) {
+    const q = String(query || '').toLowerCase().trim();
+    if (!q) return true;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const haystack = [
+        record?.firstName,
+        record?.middleName,
+        record?.lastName,
+        `${record?.firstName || ''} ${record?.middleName || ''} ${record?.lastName || ''}`,
+        `${record?.lastName || ''}, ${record?.firstName || ''} ${record?.middleName || ''}`,
+        record?.studentId,
+        record?.scholarshipProgram || 'CHED TES',
+        record?.batch,
+        formatBatchDisplay(record?.batch || '1.2'),
+        record?.academicYear || record?.academic_year,
+        record?.semester,
+        record?.existingScholarship,
+        record?.duplicateReason
+    ].filter(Boolean).join(' ').toLowerCase();
+    return tokens.every(tok => haystack.includes(tok));
+}
+
+function updateMasterlistFilterControlsUI(visibleCount = 0, termTotalCount = 0) {
+    const allTotalCount = Array.isArray(allMasterlistRecords) ? allMasterlistRecords.length : termTotalCount;
+    const activeSch = getActiveScholarshipFilter();
+    const activeBatch = getActiveBatchFilter();
+    const activeStatus = getActiveStatusFilter();
+    const activeSearch = getActiveMasterlistSearch();
+    const activeSort = getActiveMasterlistSort();
+
+    if (elViewAllGranteesCount) {
+        elViewAllGranteesCount.textContent = allTotalCount;
+    }
+
+    const isViewingAll =
+        selectedAcademicYear === 'All' &&
+        selectedSemester === 'All' &&
+        activeSch === 'All Programs' &&
+        activeBatch === 'All Batches' &&
+        activeStatus === 'all' &&
+        !activeSearch;
+
+    if (btnViewAllGrantees) {
+        if (isViewingAll) {
+            btnViewAllGrantees.style.background = 'linear-gradient(135deg, var(--primary-color), #1e40af)';
+            btnViewAllGrantees.style.color = '#ffffff';
+            btnViewAllGrantees.style.borderColor = 'transparent';
+            btnViewAllGrantees.style.boxShadow = '0 2px 8px rgba(15, 50, 96, 0.22)';
+            if (elViewAllGranteesCount) {
+                elViewAllGranteesCount.style.background = 'rgba(255, 255, 255, 0.22)';
+                elViewAllGranteesCount.style.color = '#ffffff';
+            }
+        } else {
+            btnViewAllGrantees.style.background = 'rgba(15, 50, 96, 0.08)';
+            btnViewAllGrantees.style.color = 'var(--primary-color)';
+            btnViewAllGrantees.style.borderColor = 'rgba(15, 50, 96, 0.18)';
+            btnViewAllGrantees.style.boxShadow = 'none';
+            if (elViewAllGranteesCount) {
+                elViewAllGranteesCount.style.background = 'rgba(15, 50, 96, 0.12)';
+                elViewAllGranteesCount.style.color = 'var(--primary-color)';
+            }
+        }
+    }
+
+    if (btnClearMasterlistSearch) {
+        btnClearMasterlistSearch.style.display = activeSearch ? 'inline-flex' : 'none';
+    }
+
+    const hasSubFilters =
+        activeSch !== 'All Programs' ||
+        activeBatch !== 'All Batches' ||
+        activeStatus !== 'all' ||
+        Boolean(activeSearch) ||
+        activeSort !== 'default';
+
+    if (btnResetMasterlistFilters) {
+        btnResetMasterlistFilters.style.display = hasSubFilters ? 'inline-flex' : 'none';
+    }
+
+    if (masterlistFilterCountPill) {
+        if (termTotalCount === 0) {
+            masterlistFilterCountPill.textContent = allTotalCount > 0 ? `0 shown (${allTotalCount} total)` : '0 grantees';
+        } else if (visibleCount !== termTotalCount) {
+            masterlistFilterCountPill.textContent = `Showing ${visibleCount} of ${termTotalCount}`;
+        } else {
+            masterlistFilterCountPill.textContent = `${visibleCount} grantee${visibleCount === 1 ? '' : 's'}`;
+        }
+    }
+}
+
 function isScholarshipProgramMatch(itemProgram, filterProgram) {
     if (!filterProgram || filterProgram === 'All Programs' || filterProgram === 'All') return true;
     const normItem = normalizeScholarshipName(itemProgram || 'CHED TES');
@@ -849,11 +979,18 @@ function updateStep2TermIndicator(ay = selectedAcademicYear, sem = selectedSemes
     if (termIndicatorText) {
         const activeSch = sch !== null ? sch : getActiveScholarshipFilter();
         const activeBatch = batch !== null ? batch : getActiveBatchFilter();
+        const activeStatus = getActiveStatusFilter();
+        const activeSearch = getActiveMasterlistSearch();
         const schText = activeSch && activeSch !== 'All Programs' ? `${activeSch}` : 'All Programs';
         const batchText = activeBatch && activeBatch !== 'All Batches' ? formatBatchDisplay(activeBatch) : 'All Batches';
         const ayText = (!ay || ay === 'All') ? 'All School Years' : `${ay}`;
         const semText = (!sem || sem === 'All') ? 'All Semesters' : sem;
-        termIndicatorText.textContent = `Filtered by: ${schText} \u2022 ${batchText} \u2022 ${ayText} \u2022 ${semText}`;
+        const extraParts = [];
+        if (activeStatus === 'valid') extraParts.push('Valid / Unique');
+        else if (activeStatus === 'flagged') extraParts.push('Duplicates & Conflicts');
+        if (activeSearch) extraParts.push(`"${activeSearch}"`);
+        const extraSuffix = extraParts.length > 0 ? ` \u2022 ${extraParts.join(' \u2022 ')}` : '';
+        termIndicatorText.textContent = `Filtered by: ${schText} \u2022 ${batchText} \u2022 ${ayText} \u2022 ${semText}${extraSuffix}`;
     }
 }
 
@@ -3177,41 +3314,83 @@ function updateClearMasterlistButtonVisibility() {
 function getFilteredMasterlistRecordsWithIndices() {
     const activeSch = getActiveScholarshipFilter();
     const activeBatch = getActiveBatchFilter();
+    const activeStatus = getActiveStatusFilter();
+    const activeSearch = getActiveMasterlistSearch();
+    const activeSort = getActiveMasterlistSort();
 
     return (extractedRecords || [])
         .map((record, index) => ({ record, index }))
         .filter(({ record }) => {
             const recSch = record.scholarshipProgram || 'CHED TES';
             const recBatch = record.batch || '1.2';
-            return isScholarshipProgramMatch(recSch, activeSch) && isBatchMatch(recBatch, activeBatch);
+            return (
+                isScholarshipProgramMatch(recSch, activeSch) &&
+                isBatchMatch(recBatch, activeBatch) &&
+                isMasterlistStatusMatch(record, activeStatus) &&
+                isMasterlistSearchMatch(record, activeSearch)
+            );
         })
         .sort((a, b) => {
-            // Organize cleanly by normalized Scholarship Program -> Batch (numeric) -> Last Name -> First Name
+            const lastA = String(a.record.lastName || '').toLowerCase();
+            const lastB = String(b.record.lastName || '').toLowerCase();
+            const firstA = String(a.record.firstName || '').toLowerCase();
+            const firstB = String(b.record.firstName || '').toLowerCase();
+            const batchA = formatCleanBatchNumber(a.record.batch || '1.2');
+            const batchB = formatCleanBatchNumber(b.record.batch || '1.2');
+
+            if (activeSort === 'name-asc') {
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+            if (activeSort === 'name-desc') {
+                if (lastA !== lastB) return lastB.localeCompare(lastA);
+                return firstB.localeCompare(firstA);
+            }
+            if (activeSort === 'batch-asc') {
+                if (batchA !== batchB) return batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' });
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+            if (activeSort === 'term-desc') {
+                const ayA = String(a.record.academicYear || a.record.academic_year || '');
+                const ayB = String(b.record.academicYear || b.record.academic_year || '');
+                if (ayA !== ayB) return ayB.localeCompare(ayA, undefined, { numeric: true });
+                const semRank = (s) => {
+                    const low = String(s || '').toLowerCase();
+                    if (low.includes('summer') || low.includes('midyear')) return 3;
+                    if (low.includes('2nd')) return 2;
+                    if (low.includes('1st')) return 1;
+                    return 0;
+                };
+                const rDiff = semRank(b.record.semester) - semRank(a.record.semester);
+                if (rDiff !== 0) return rDiff;
+                if (lastA !== lastB) return lastA.localeCompare(lastB);
+                return firstA.localeCompare(firstB);
+            }
+
+            // Default: Organize cleanly by normalized Scholarship Program -> Batch (numeric) -> Last Name -> First Name
             const schA = normalizeScholarshipName(a.record.scholarshipProgram || 'CHED TES').toLowerCase();
             const schB = normalizeScholarshipName(b.record.scholarshipProgram || 'CHED TES').toLowerCase();
             if (schA !== schB) return schA.localeCompare(schB);
 
-            const batchA = formatCleanBatchNumber(a.record.batch || '1.2');
-            const batchB = formatCleanBatchNumber(b.record.batch || '1.2');
             if (batchA !== batchB) return batchA.localeCompare(batchB, undefined, { numeric: true, sensitivity: 'base' });
-
-            const lastA = String(a.record.lastName || '').toLowerCase();
-            const lastB = String(b.record.lastName || '').toLowerCase();
             if (lastA !== lastB) return lastA.localeCompare(lastB);
-
-            return String(a.record.firstName || '').toLowerCase().localeCompare(String(b.record.firstName || '').toLowerCase());
+            return firstA.localeCompare(firstB);
         });
 }
 
 function renderTable() {
     const activeSch = getActiveScholarshipFilter();
     const activeBatch = getActiveBatchFilter();
+    const activeStatus = getActiveStatusFilter();
+    const activeSearch = getActiveMasterlistSearch();
     const displayRecords = getFilteredMasterlistRecordsWithIndices();
 
     if (badgeToggleGrantees) {
         badgeToggleGrantees.textContent = displayRecords.length;
     }
     updateStep2TermIndicator(selectedAcademicYear, selectedSemester, activeSch, activeBatch);
+    updateMasterlistFilterControlsUI(displayRecords.length, (extractedRecords || []).length);
     if (!extractedTableBody) return;
     updateClearMasterlistButtonVisibility();
 
@@ -3259,7 +3438,7 @@ function renderTable() {
                             <i class="icon-filter" style="font-size: 18px; color: var(--primary-color); position: absolute; bottom: -2px; right: -4px;"></i>
                         </div>
                         <span style="font-size: 14px; font-weight: 700; color: var(--text-primary);">${hasFilter ? `No grantees found for ${termLabel}${subFilterSuffix}` : 'No grantees in masterlist'}</span>
-                        <span style="font-size: 12px; max-width: 360px; line-height: 1.5; color: var(--text-secondary);">Select another term / program / batch above, click <strong>Add Grantee</strong>, or upload a document in Step 1 to import new grantees.</span>
+                        <span style="font-size: 12px; max-width: 380px; line-height: 1.5; color: var(--text-secondary);">Click <strong>View All</strong> above to see grantees across all terms, select another filter, click <strong>Add Grantee</strong>, or upload a document in Step 1.</span>
                     </div>
                 </td>
             </tr>`;
@@ -3270,18 +3449,23 @@ function renderTable() {
         const activeLabels = [];
         if (activeSch !== 'All Programs') activeLabels.push(`Program "${activeSch}"`);
         if (activeBatch !== 'All Batches') activeLabels.push(`"${formatBatchDisplay(activeBatch)}"`);
+        if (activeStatus === 'valid') activeLabels.push('Status "Valid / Unique"');
+        else if (activeStatus === 'flagged') activeLabels.push('Status "Duplicates & Conflicts"');
+        if (activeSearch) activeLabels.push(`Search "${activeSearch}"`);
         extractedTableBody.innerHTML = `
             <tr>
                 <td colspan="6" style="text-align: center; padding: 60px 20px; color: var(--text-secondary); font-weight: 500;">
                     <div style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
                         <i class="icon-filter" style="font-size: 38px; color: #cbd5e1;"></i>
                         <span style="font-size: 14px; font-weight: 700; color: var(--text-primary);">No grantees match ${activeLabels.join(' & ') || 'selected filters'}</span>
-                        <span style="font-size: 12px; color: var(--text-secondary);">Switch to "All Programs" / "All Batches", click <strong>Add Grantee</strong>, or upload a new file for this program &amp; batch.</span>
+                        <span style="font-size: 12px; color: var(--text-secondary);">Click <strong>Reset Filters</strong> or <strong>View All</strong> above to see all available grantees, or add a new grantee.</span>
                     </div>
                 </td>
             </tr>`;
         return;
     }
+
+    const showTermTag = selectedAcademicYear === 'All' || selectedSemester === 'All';
 
     extractedTableBody.innerHTML = '';
     displayRecords.forEach(({ record, index }) => {
@@ -3306,6 +3490,11 @@ function renderTable() {
 
         const displayProgram = String(record.scholarshipProgram || 'CHED TES').trim();
         const displayBatch = formatCleanBatchNumber(record.batch || '1.2');
+        const recAy = record.academicYear || record.academic_year || '';
+        const recSem = record.semester || '';
+        const termMetaTag = showTermTag && (recAy || recSem)
+            ? `<div style="font-size: 10px; font-weight: 600; color: var(--text-secondary); margin-top: 3px; white-space: nowrap;">${[recAy, recSem].filter(Boolean).join(' \u2022 ')}</div>`
+            : '';
 
         tr.innerHTML = `
             <td style="padding: 6px 12px;">
@@ -3331,6 +3520,7 @@ function renderTable() {
                     <i class="icon-layers" style="font-size: 11px;"></i>
                     ${displayBatch}
                 </span>
+                ${termMetaTag}
             </td>
             <td style="padding: 6px 12px; text-align: center; white-space: nowrap;">
                 <div style="display: inline-flex; align-items: center; gap: 6px; justify-content: center;">
@@ -5852,6 +6042,14 @@ export function initMasterlistImport() {
     btnSaveRecords = document.getElementById('btn-save-records');
     filterScholarship = document.getElementById('filter-scholarship');
     filterBatch = document.getElementById('filter-batch');
+    searchMasterlistInput = document.getElementById('search-masterlist-grantees');
+    btnClearMasterlistSearch = document.getElementById('btn-clear-masterlist-search');
+    filterMasterlistStatus = document.getElementById('filter-masterlist-status');
+    sortMasterlistSelect = document.getElementById('sort-masterlist-grantees');
+    masterlistFilterCountPill = document.getElementById('masterlist-filter-count-pill');
+    btnResetMasterlistFilters = document.getElementById('btn-reset-masterlist-filters');
+    btnViewAllGrantees = document.getElementById('sa-btn-view-all-grantees');
+    elViewAllGranteesCount = document.getElementById('sa-view-all-count');
     btnClearMasterlist = document.getElementById('btn-clear-masterlist');
 
     // Duplicate Management Elements (Step 2 Header)
@@ -6773,6 +6971,81 @@ export function initMasterlistImport() {
             saveTermFilters(selectedAcademicYear, selectedSemester, selectedFilterScholarship, selectedFilterBatch);
             renderTable();
             refreshFilteredAnnexViews();
+        });
+    }
+
+    // Step 2 Masterlist Search, Status, Sort, Reset & View All Grantees Listeners
+    if (searchMasterlistInput) {
+        searchMasterlistInput.addEventListener('input', () => {
+            selectedMasterlistSearch = searchMasterlistInput.value.trim();
+            renderTable();
+        });
+    }
+
+    if (btnClearMasterlistSearch) {
+        btnClearMasterlistSearch.addEventListener('click', () => {
+            selectedMasterlistSearch = '';
+            if (searchMasterlistInput) {
+                searchMasterlistInput.value = '';
+                searchMasterlistInput.focus();
+            }
+            renderTable();
+        });
+    }
+
+    if (filterMasterlistStatus) {
+        filterMasterlistStatus.addEventListener('change', () => {
+            selectedFilterStatus = filterMasterlistStatus.value || 'all';
+            renderTable();
+        });
+    }
+
+    if (sortMasterlistSelect) {
+        sortMasterlistSelect.addEventListener('change', () => {
+            selectedMasterlistSort = sortMasterlistSelect.value || 'default';
+            renderTable();
+        });
+    }
+
+    if (btnResetMasterlistFilters) {
+        btnResetMasterlistFilters.addEventListener('click', () => {
+            selectedFilterScholarship = 'All Programs';
+            selectedFilterBatch = 'All Batches';
+            selectedFilterStatus = 'all';
+            selectedMasterlistSearch = '';
+            selectedMasterlistSort = 'default';
+            if (filterScholarship) filterScholarship.value = 'All Programs';
+            if (filterBatch) filterBatch.value = 'All Batches';
+            if (filterMasterlistStatus) filterMasterlistStatus.value = 'all';
+            if (searchMasterlistInput) searchMasterlistInput.value = '';
+            if (sortMasterlistSelect) sortMasterlistSelect.value = 'default';
+            saveTermFilters(selectedAcademicYear, selectedSemester, 'All Programs', 'All Batches');
+            populateScholarshipAndBatchFilters();
+            renderTable();
+            refreshFilteredAnnexViews();
+        });
+    }
+
+    if (btnViewAllGrantees) {
+        btnViewAllGrantees.addEventListener('click', async () => {
+            saveTermFilters('All', 'All', 'All Programs', 'All Batches');
+            await handleTermChange('All', 'All');
+            selectedFilterScholarship = 'All Programs';
+            selectedFilterBatch = 'All Batches';
+            selectedFilterStatus = 'all';
+            selectedMasterlistSearch = '';
+            selectedMasterlistSort = 'default';
+            if (filterScholarship) filterScholarship.value = 'All Programs';
+            if (filterBatch) filterBatch.value = 'All Batches';
+            if (filterMasterlistStatus) filterMasterlistStatus.value = 'all';
+            if (searchMasterlistInput) searchMasterlistInput.value = '';
+            if (sortMasterlistSelect) sortMasterlistSelect.value = 'default';
+            populateScholarshipAndBatchFilters();
+            renderTable();
+            refreshFilteredAnnexViews();
+            if (window.showToast) {
+                window.showToast(`Viewing all ${allMasterlistRecords.length} grantee${allMasterlistRecords.length === 1 ? '' : 's'} across all terms, programs, and batches.`, 'check-circle');
+            }
         });
     }
 
