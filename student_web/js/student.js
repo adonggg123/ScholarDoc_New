@@ -328,7 +328,7 @@ async function checkSession() {
 async function loadProfileData() {
     await initSessionFromHash();
     const session = await checkSession();
-    const storedStudentId = sessionStorage.getItem('scholardoc_student_id');
+    const storedStudentId = sessionStorage.getItem('scholardoc_student_id') || localStorage.getItem('scholardoc_student_id');
 
     let studentRecord = null;
     let uid = session?.user?.id;
@@ -351,7 +351,9 @@ async function loadProfileData() {
     if (!studentRecord) {
         let queryTarget = storedStudentId;
         if (!queryTarget && session?.user?.email) {
-            queryTarget = session.user.email.split('@')[0];
+            queryTarget = session.user.email
+                .split('@')[0]
+                .replace(/_(auth|r[0-9a-f]{6,})$/i, '');
         }
         if (queryTarget) {
             try {
@@ -382,12 +384,28 @@ async function loadProfileData() {
     }
 
     if (studentRecord) {
-        // --- FIRST-LOGIN SECURITY GATE: Verify SMS OTP completion ---
+        // --- FIRST-LOGIN SECURITY GATE: Verify OTP completion (matches Mobile App AuthService.isFirstLoginRecordCompleted) ---
         // Under no circumstances allow access to the system until the OTP is successfully verified!
         const cleanStudentId = String(studentRecord.student_no || studentRecord.studentId || storedStudentId || '').trim();
-        let isOtpCompleted = studentRecord.first_login_completed === true || studentRecord.otp_verified_at != null;
+        const docs = (studentRecord.documents && typeof studentRecord.documents === 'object') ? studentRecord.documents : null;
+        const explicitlyReset = studentRecord.first_login_completed === false ||
+            (docs !== null &&
+                docs.first_login_completed === false &&
+                docs.otp_verified_at == null &&
+                docs.has_custom_password !== true);
 
-        if (!isOtpCompleted && cleanStudentId) {
+        let isOtpCompleted = !explicitlyReset && (
+            studentRecord.first_login_completed === true ||
+            studentRecord.has_custom_password === true ||
+            studentRecord.otp_verified_at != null ||
+            (docs !== null && (
+                docs.first_login_completed === true ||
+                docs.has_custom_password === true ||
+                docs.otp_verified_at != null
+            ))
+        );
+
+        if (!isOtpCompleted && !explicitlyReset && cleanStudentId) {
             try {
                 const statusRes = await fetch(`/api/auth/otp/status?studentId=${encodeURIComponent(cleanStudentId)}`);
                 if (statusRes.ok) {

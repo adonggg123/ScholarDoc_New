@@ -711,6 +711,17 @@
     </main>
 
     <script type="module">
+        import {
+            formatAuthPassword,
+            getStudentAuthEmail,
+            collectStudentIdVariants,
+            doesPasswordMatchStudentId,
+            buildStudentPasswordCandidates,
+            buildStudentCandidateEmails,
+            canAutoProvisionStudentAccount,
+            hasLinkedAuthUid,
+        } from './student_web/js/student_auth_helpers.js';
+
         // ── Supabase Configuration ──
         const supabaseUrl = 'https://ywavesulvkqwpsejprxp.supabase.co';
         const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3YXZlc3Vsdmtxd3BzZWpwcnhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNTQ5NjcsImV4cCI6MjA5NjgzMDk2N30.2PdPn3Z88Hn0q_1AUlSFjv94wxKSvZaPa_fi2umKHbk';
@@ -741,6 +752,7 @@
         let initialCooldown = parseInt(urlParams.get('cooldown') || '30', 10);
         let initialExpiresIn = parseInt(urlParams.get('expires_in') || '600', 10);
         let availableChannels = { sms: true, email: true };
+        let challengeToken = '';
 
         // Fallback to sessionStorage
         try {
@@ -754,6 +766,7 @@
                 if (parsed.availableChannels) availableChannels = parsed.availableChannels;
                 if (parsed.resendCooldown) initialCooldown = parsed.resendCooldown;
                 if (parsed.expiresIn) initialExpiresIn = parsed.expiresIn;
+                if (parsed.challengeToken) challengeToken = String(parsed.challengeToken).trim();
             }
         } catch (_) {}
 
@@ -1066,6 +1079,7 @@
                 if (data.maskedPhone) maskedPhone = data.maskedPhone;
                 if (data.maskedEmail) maskedEmail = data.maskedEmail;
                 if (data.availableChannels) availableChannels = data.availableChannels;
+                if (data.challengeToken) challengeToken = String(data.challengeToken).trim();
 
                 renderActiveChannelUI();
                 resetTimers(data.expiresIn || 600, data.resendCooldown || 30);
@@ -1123,6 +1137,7 @@
 
                 if (data.maskedPhone) maskedPhone = data.maskedPhone;
                 if (data.maskedEmail) maskedEmail = data.maskedEmail;
+                if (data.challengeToken) challengeToken = String(data.challengeToken).trim();
                 renderActiveChannelUI();
 
                 clearOtpInputs();
@@ -1154,19 +1169,33 @@
             setSubmitting(true);
 
             try {
+                let pendingPassword = studentId;
+                try {
+                    const stored = sessionStorage.getItem('scholardoc_pending_otp_student');
+                    if (stored) {
+                        const parsed = JSON.parse(stored);
+                        if (parsed.password) pendingPassword = String(parsed.password).trim();
+                    }
+                } catch (_) {}
+
                 // 1. Backend Verification
+                const verifyPayload = {
+                    studentId: studentId,
+                    otp: otpCode,
+                    password: pendingPassword
+                };
+                if (challengeToken) {
+                    verifyPayload.challengeToken = challengeToken;
+                }
                 const res = await fetch('/api/auth/otp/verify', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        studentId: studentId,
-                        otp: otpCode
-                    })
+                    body: JSON.stringify(verifyPayload)
                 });
 
                 const data = await res.json();
 
-                if (!res.ok) {
+                if (!res.ok || data.verified !== true) {
                     if (data.remainingAttempts !== undefined) {
                         showError(`Invalid OTP code. You have ${data.remainingAttempts} attempt(s) remaining.`);
                     } else if (data.invalidated) {
@@ -1185,34 +1214,53 @@
                 // 2. OTP Verification Confirmed!
                 showSuccess('OTP Verified Successfully! Signing into Student Portal...');
 
-                // 3. Authenticate Student into Supabase Auth
-                let pendingPassword = studentId;
-                try {
-                    const stored = sessionStorage.getItem('scholardoc_pending_otp_student');
-                    if (stored) {
-                        const parsed = JSON.parse(stored);
-                        if (parsed.password) pendingPassword = parsed.password;
-                    }
-                } catch (_) {}
-
+                // 3. Authenticate Student into Supabase Auth (mirrors Mobile App AuthService.loginStudent with otpJustVerified: true)
                 let authResponse = null;
                 const cleanId = studentId.trim();
-                const studentEmail = `${cleanId.replace(/[- ]/g, '_')}@scholardoc.com`;
+                const cleanNo = cleanId.replace(/[-\s]/g, '');
+                let matchingRecords = [];
 
-                // Candidate passwords
-                const candidatePasswords = [
-                    pendingPassword,
-                    cleanId,
-                    cleanId.replace(/[- ]/g, ''),
-                    cleanId.padStart ? cleanId.padStart(6, '0') : cleanId
-                ].filter(p => p && p.length >= 6);
+                const formatPgVal = (val) => {
+                    const s = String(val || '').trim();
+                    return /[(),."\\]/.test(s) ? `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"` : s;
+                };
 
                 if (supabaseClient) {
-                    const candidateEmails = [studentEmail];
-                    if (data.email) candidateEmails.unshift(data.email);
+                    try {
+                        const safeId = formatPgVal(cleanId);
+                        const terms = [`student_no.eq.${safeId}`, `studentId.eq.${safeId}`];
+                        if (cleanNo && cleanNo !== cleanId) {
+                            const safeNo = formatPgVal(cleanNo);
+                            terms.push(`student_no.eq.${safeNo}`, `studentId.eq.${safeNo}`);
+                        }
+                        const { data: rows } = await supabaseClient
+                            .from('student_grantees')
+                            .select('*')
+                            .or(terms.join(','));
+                        if (Array.isArray(rows) && rows.length > 0) {
+                            matchingRecords = rows;
+                        }
+                    } catch (_) {}
+
+                    const firstRecord = matchingRecords[0] || null;
+                    const primaryNo = String(firstRecord?.student_no || firstRecord?.studentId || cleanId).trim();
+                    const primaryEmail = getStudentAuthEmail(primaryNo);
+                    const studentIdVariants = collectStudentIdVariants([cleanId, primaryNo], matchingRecords);
+                    const passwordMatchesStudentId = doesPasswordMatchStudentId(pendingPassword, studentIdVariants);
+                    const candidateEmails = buildStudentCandidateEmails({
+                        cleanId,
+                        primaryStudentNo: primaryNo,
+                        records: matchingRecords,
+                    });
+                    const candidatePasswords = buildStudentPasswordCandidates({
+                        enteredPassword: pendingPassword,
+                        studentIdVariants,
+                        allowStudentIdVariants: true,
+                    });
 
                     for (const emailToTry of candidateEmails) {
                         for (const pwd of candidatePasswords) {
+                            if (pwd.length < 6) continue;
                             try {
                                 const { data: signInData, error: signInErr } = await supabaseClient.auth.signInWithPassword({
                                     email: emailToTry,
@@ -1224,34 +1272,138 @@
                                 }
                             } catch (_) {}
                         }
-                        if (authResponse) break;
+                        if (authResponse && authResponse.user) break;
                     }
 
-                    // Auto-provision if not yet registered in Supabase Auth
+                    // Auto-provision when OTP was just verified (mirrors Mobile App AuthService.loginStudent)
                     if (!authResponse || !authResponse.user) {
+                        const allowAutoProvision = canAutoProvisionStudentAccount({
+                            hasExistingLinkedAuthUid: hasLinkedAuthUid(matchingRecords),
+                            otpJustVerified: true,
+                            passwordMatchesStudentId,
+                        });
+                        if (allowAutoProvision) {
+                            const fallbackPwd = formatAuthPassword(pendingPassword || primaryNo);
+                            const provisionEmails = [...new Set([
+                                primaryEmail,
+                                (cleanNo && cleanNo !== cleanId) ? `${cleanNo}@scholardoc.com` : null,
+                                `${cleanId}_auth@scholardoc.com`,
+                                cleanNo ? `${cleanNo}_auth@scholardoc.com` : null,
+                                `${primaryNo}_auth@scholardoc.com`,
+                                `${cleanId}_${Date.now()}@scholardoc.com`,
+                            ].filter(Boolean))];
+
+                            for (const provEmail of provisionEmails) {
+                                try {
+                                    const { data: signUpData, error: signUpErr } = await supabaseClient.auth.signUp({
+                                        email: provEmail,
+                                        password: fallbackPwd,
+                                        options: {
+                                            data: {
+                                                role: 'Student',
+                                                student_no: primaryNo,
+                                                first_login_completed: true,
+                                                otp_verified_at: new Date().toISOString()
+                                            }
+                                        }
+                                    });
+                                    if (!signUpErr && signUpData && signUpData.user) {
+                                        authResponse = signUpData;
+                                        if (!signUpData.session) {
+                                            try {
+                                                const { data: postSignIn } = await supabaseClient.auth.signInWithPassword({
+                                                    email: provEmail,
+                                                    password: fallbackPwd
+                                                });
+                                                if (postSignIn && postSignIn.user) {
+                                                    authResponse = postSignIn;
+                                                }
+                                            } catch (_) {}
+                                        }
+                                        try {
+                                            const existingDocs = (firstRecord?.documents && typeof firstRecord.documents === 'object')
+                                                ? { ...firstRecord.documents }
+                                                : {};
+                                            existingDocs.auth_email = provEmail;
+                                            existingDocs.first_login_completed = true;
+                                            existingDocs.otp_verified_at = existingDocs.otp_verified_at || new Date().toISOString();
+                                            delete existingDocs.first_login_otp;
+                                            const safePrimaryNo = formatPgVal(primaryNo);
+                                            await supabaseClient
+                                                .from('student_grantees')
+                                                .update({
+                                                    uid: authResponse.user.id,
+                                                    documents: existingDocs
+                                                })
+                                                .or(`student_no.eq.${safePrimaryNo},studentId.eq.${safePrimaryNo}`);
+                                        } catch (_) {}
+                                        break;
+                                    }
+                                } catch (_) {}
+                            }
+                        }
+                    }
+
+                    if (!authResponse || !authResponse.user) {
+                        showError('OTP verified, but we could not establish your Student Portal session. Please return to Login and sign in.');
+                        setSubmitting(false);
+                        return;
+                    }
+
+                    // Sync UID & first-login completion markers on student_grantees and user metadata
+                    if (firstRecord && firstRecord.id) {
                         try {
-                            const fallbackPwd = pendingPassword.length >= 6 ? pendingPassword : pendingPassword.padStart(6, '0');
-                            const { data: signUpData, error: signUpErr } = await supabaseClient.auth.signUp({
-                                email: studentEmail,
-                                password: fallbackPwd
-                            });
-                            if (!signUpErr && signUpData && signUpData.user) {
-                                authResponse = signUpData;
+                            const existingDocs = (firstRecord.documents && typeof firstRecord.documents === 'object')
+                                ? { ...firstRecord.documents }
+                                : {};
+                            const needsUid = !firstRecord.uid || firstRecord.uid !== authResponse.user.id;
+                            const needsOtpFlags = existingDocs.first_login_completed !== true || existingDocs.otp_verified_at == null;
+                            if (needsUid || needsOtpFlags) {
+                                const patchBody = {};
+                                if (needsUid) patchBody.uid = authResponse.user.id;
+                                if (needsOtpFlags) {
+                                    existingDocs.first_login_completed = true;
+                                    existingDocs.otp_verified_at = existingDocs.otp_verified_at || new Date().toISOString();
+                                    delete existingDocs.first_login_otp;
+                                    patchBody.documents = existingDocs;
+                                }
+                                await supabaseClient
+                                    .from('student_grantees')
+                                    .update(patchBody)
+                                    .eq('id', firstRecord.id);
                             }
                         } catch (_) {}
                     }
+
+                    try {
+                        const currentMeta = { ...(authResponse.user.user_metadata || {}) };
+                        if (currentMeta.first_login_completed !== true || currentMeta.otp_verified_at == null) {
+                            currentMeta.first_login_completed = true;
+                            currentMeta.otp_verified_at = currentMeta.otp_verified_at || new Date().toISOString();
+                            await supabaseClient.auth.updateUser({ data: currentMeta });
+                        }
+                    } catch (_) {}
                 }
 
                 // Persist session & identifiers
+                const primaryStudentId = String(matchingRecords[0]?.student_no || matchingRecords[0]?.studentId || cleanId).trim();
                 try {
-                    sessionStorage.setItem('scholardoc_student_id', cleanId);
-                    localStorage.setItem('scholardoc_student_id', cleanId);
+                    if (authResponse && authResponse.session) {
+                        localStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(authResponse.session));
+                        sessionStorage.setItem(STUDENT_STORAGE_KEY, JSON.stringify(authResponse.session));
+                    }
+                    sessionStorage.setItem('scholardoc_student_id', primaryStudentId);
+                    localStorage.setItem('scholardoc_student_id', primaryStudentId);
                     sessionStorage.removeItem('scholardoc_pending_otp_student');
                 } catch (_) {}
 
+                const tokenHash = (authResponse && authResponse.session)
+                    ? `#access_token=${encodeURIComponent(authResponse.session.access_token)}&refresh_token=${encodeURIComponent(authResponse.session.refresh_token)}&student_id=${encodeURIComponent(primaryStudentId)}`
+                    : '';
+
                 // 4. Redirect to Student Portal Dashboard
                 setTimeout(() => {
-                    window.location.href = '/student_web/dashboard.html';
+                    window.location.href = `/student_web/dashboard.html${tokenHash}`;
                 }, 1000);
 
             } catch (err) {
