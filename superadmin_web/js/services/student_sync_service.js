@@ -390,22 +390,6 @@ export class StudentSyncService {
         return false;
     }
 
-    /**
-     * Checks whether a student's documentary submission metadata matches a target Academic Year & Semester.
-     * Legacy submissions without term metadata remain valid for backward compatibility.
-     */
-    static doesSubmissionMatchTerm(existing = {}, targetAy = '', targetSem = '') {
-        if (!targetAy || !targetSem) return true;
-        const docs = (existing && existing.documents && typeof existing.documents === 'object') ? existing.documents : {};
-        const subAy = String(docs.corAcademicYear || docs.academicYear || existing.academicYear || existing.academic_year || '').trim();
-        const subSem = String(docs.corSemester || docs.semester || existing.semester || '').trim();
-        if (!subAy || !subSem) return true;
-        if (typeof AcademicYearService !== 'undefined' && typeof AcademicYearService.termsMatch === 'function') {
-            return AcademicYearService.termsMatch(subAy, subSem, targetAy, targetSem);
-        }
-        return subAy.toLowerCase() === String(targetAy).toLowerCase() && subSem.toLowerCase() === String(targetSem).toLowerCase();
-    }
-
     static isPlaceholderSa(val) {
         if (val === undefined || val === null) return true;
         const s = String(val).trim();
@@ -439,14 +423,10 @@ export class StudentSyncService {
      * - Documents submitted, waiting for admin: 'Pending' (or 'Late Submission' if past active deadline)
      * - Admin reviewed & validated: 'Approved' / 'Verified' or 'Rejected'
      */
-    static computeDynamicStatus(existing = {}, f2Match = null, ss = {}, activeDeadline = null, targetTerm = null) {
-        const hasSubmittedRaw = this.hasStudentSubmitted(existing, f2Match, ss);
-        const termMatches = targetTerm
-            ? this.doesSubmissionMatchTerm(existing, targetTerm.academicYear, targetTerm.semester)
-            : true;
-        const hasSubmitted = hasSubmittedRaw && termMatches;
+    static computeDynamicStatus(existing = {}, f2Match = null, ss = {}, activeDeadline = null) {
+        const hasSubmitted = this.hasStudentSubmitted(existing, f2Match, ss);
 
-        // CASE 1: Student has NOT submitted required documents yet (for this term)
+        // CASE 1: Student has NOT submitted required documents yet
         if (!hasSubmitted) {
             return 'No Submission Yet';
         }
@@ -517,21 +497,9 @@ export class StudentSyncService {
             }
         }
 
-        const defaultTerm = (typeof AcademicYearService !== 'undefined' && AcademicYearService.getDefaultTerm)
-            ? AcademicYearService.getDefaultTerm()
-            : { academicYear: '2026-2027', semester: '1st Semester' };
-
-        const targetTermForStatus = (f2Match && (f2Match.academic_year || f2Match.academicYear) && f2Match.semester)
-            ? {
-                academicYear: f2Match.academic_year || f2Match.academicYear,
-                semester: f2Match.semester
-            }
-            : null;
-
-        // Dynamically compute status based on actual submission for the term and admin validation
-        const hasSubmittedRaw = this.hasStudentSubmitted(existing, f2Match, ss);
-        const hasSubmitted = hasSubmittedRaw && (!targetTermForStatus || this.doesSubmissionMatchTerm(existing, targetTermForStatus.academicYear, targetTermForStatus.semester));
-        const status = this.computeDynamicStatus(existing, f2Match, ss, activeDeadline, targetTermForStatus);
+        // Dynamically compute status based on actual submission and admin validation
+        const hasSubmitted = this.hasStudentSubmitted(existing, f2Match, ss);
+        const status = this.computeDynamicStatus(existing, f2Match, ss, activeDeadline);
 
         let saVerificationStatus = 'No Submission Yet';
         let idValidationStatus = 'No Submission Yet';
@@ -606,6 +574,10 @@ export class StudentSyncService {
             } catch (_) { }
         }
 
+        const defaultTerm = (typeof AcademicYearService !== 'undefined' && AcademicYearService.getDefaultTerm)
+            ? AcademicYearService.getDefaultTerm()
+            : { academicYear: '2026-2027', semester: '1st Semester' };
+
         const resolvedAY = f2Match?.academic_year ||
             f2Match?.academicYear ||
             gmMatch?.academic_year ||
@@ -622,9 +594,6 @@ export class StudentSyncService {
             existing.semester ||
             defaultTerm.semester ||
             '1st Semester';
-
-        const submittedAcademicYear = existingDocs.corAcademicYear || existingDocs.academicYear || (hasSubmittedRaw ? (existing.academicYear || existing.academic_year || '') : '');
-        const submittedSemester = existingDocs.corSemester || existingDocs.semester || (hasSubmittedRaw ? (existing.semester || '') : '');
 
         // Prioritize authentic database records (Form 2 tes_batch, student_grantees documents.batch) over stale local cache!
         const rawBatch = f2Match?.tes_batch ||
@@ -735,8 +704,6 @@ export class StudentSyncService {
             academic_year: resolvedAY,
             academicYear: resolvedAY,
             semester: resolvedSem,
-            submittedAcademicYear: submittedAcademicYear || null,
-            submittedSemester: submittedSemester || null,
             total_amount: f2Match?.total_amount || 10000.00,
             tes_amount: f2Match?.tes_amount || 10000.00,
 

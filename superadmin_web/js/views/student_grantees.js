@@ -81,124 +81,55 @@ function populateBatchFilter() {
 
 let userSelectedAy = false;
 
-function parseSelectedTermFromFilter(filterVal) {
-    const raw = String(filterVal || '').trim();
-    if (!raw || raw === 'All') return null;
-    const ayMatch = raw.match(/(\d{4}\s*[-–]\s*\d{2,4})/);
-    const ay = ayMatch ? AcademicYearService.normalizeAcademicYear(ayMatch[1]) : '';
-    let semPart = '';
-    if (raw.includes(',')) {
-        semPart = raw.split(',').slice(1).join(',').trim();
-    } else if (ayMatch) {
-        semPart = raw.replace(ayMatch[0], '').replace(/^A\.?Y\.?\s*/i, '').trim();
-    }
-    const sem = semPart ? AcademicYearService.normalizeSemester(semPart) : '';
-    if (!ay && !sem) return null;
-    return { academicYear: ay, semester: sem };
-}
-
-function updateRequiredSubmissionPeriodBadge(term = null) {
-    const activeTerm = term || AcademicYearService.getDefaultTerm();
-    const ay = AcademicYearService.normalizeAcademicYear(activeTerm?.academicYear || '2026-2027');
-    const sem = AcademicYearService.normalizeSemester(activeTerm?.semester || '1st Semester');
-    const labelEl = document.getElementById('required-submission-period-label');
-    if (labelEl) {
-        labelEl.textContent = `AY ${ay} • ${sem}`;
-    }
-}
-
-function getEffectiveStatusForSelectedPeriod(student) {
-    if (!student) return 'No Submission Yet';
-    const rawStatus = student.status || 'No Submission Yet';
-    const filterAyEl = document.getElementById('filter-ay') || filterAy;
-    const filterVal = filterAyEl ? filterAyEl.value : 'All';
-    const targetTerm = parseSelectedTermFromFilter(filterVal) || AcademicYearService.getDefaultTerm();
-
-    if (!targetTerm || !targetTerm.academicYear || !targetTerm.semester) {
-        return rawStatus;
-    }
-
-    const docs = (student.documents && typeof student.documents === 'object') ? student.documents : {};
-    const subAy = String(student.submittedAcademicYear || docs.corAcademicYear || docs.academicYear || student.academicYear || student.academic_year || '').trim();
-    const subSem = String(student.submittedSemester || docs.corSemester || docs.semester || student.semester || '').trim();
-
-    if (subAy && subSem && !AcademicYearService.termsMatch(subAy, subSem, targetTerm.academicYear, targetTerm.semester)) {
-        return 'No Submission Yet';
-    }
-
-    return rawStatus;
-}
-
-function showTermSyncToast(message) {
-    try {
-        if (typeof window.showToast === 'function') {
-            window.showToast(message, 'check-circle');
-            return;
-        }
-        let toast = document.getElementById('grantees-term-sync-toast');
-        if (!toast) {
-            toast = document.createElement('div');
-            toast.id = 'grantees-term-sync-toast';
-            toast.style.cssText = 'position: fixed; bottom: 24px; right: 24px; z-index: 99999; padding: 12px 18px; border-radius: 12px; font-weight: 700; font-size: 13px; color: #ffffff; background: linear-gradient(135deg, #0F3260, #1E88E5); box-shadow: 0 10px 28px rgba(15,50,96,0.28); display: flex; align-items: center; gap: 8px; transition: opacity 0.25s ease; font-family: inherit;';
-            document.body.appendChild(toast);
-        }
-        toast.textContent = message;
-        toast.style.opacity = '1';
-        clearTimeout(toast.__hideTimer);
-        toast.__hideTimer = setTimeout(() => {
-            toast.style.opacity = '0';
-        }, 4200);
-    } catch (_) { }
-}
-
 async function populateStudentGranteesTerms(forceDefault = false) {
     const filterAyEl = document.getElementById('filter-ay') || filterAy;
     if (!filterAyEl) return;
     try {
-        const [baseYears, baseSemesters] = await Promise.all([
-            AcademicYearService.getAcademicYears(),
-            AcademicYearService.getSemesters()
-        ]);
-
-        const defaultTerm = AcademicYearService.getDefaultTerm();
-        const defAy = AcademicYearService.normalizeAcademicYear(defaultTerm?.academicYear || '2026-2027');
-        const defSem = AcademicYearService.normalizeSemester(defaultTerm?.semester || '1st Semester');
-        updateRequiredSubmissionPeriodBadge({ academicYear: defAy, semester: defSem });
-
+        const baseYears = await AcademicYearService.getAcademicYears();
         const yearSet = new Set(baseYears || []);
-        if (defAy) yearSet.add(defAy);
         (allStudents || []).forEach(s => {
-            const sAy = AcademicYearService.normalizeAcademicYear(s.academic_year || s.academicYear || '');
+            const sAy = String(s.academic_year || s.academicYear || '').trim();
             if (/^\d{4}-\d{4}$/.test(sAy)) yearSet.add(sAy);
         });
-        const years = Array.from(yearSet).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+        const years = Array.from(yearSet);
 
-        const semSet = new Set((baseSemesters || []).map(s => AcademicYearService.normalizeSemester(s)).filter(Boolean));
-        if (defSem) semSet.add(defSem);
-        (allStudents || []).forEach(s => {
-            const sSem = AcademicYearService.normalizeSemester(s.semester || '');
-            if (sSem && sSem !== 'All' && sSem !== 'custom') semSet.add(sSem);
-        });
-        const semesters = Array.from(semSet);
+        const defaultTerm = AcademicYearService.getDefaultTerm();
+        const semShort = defaultTerm.semester.toLowerCase().includes('2nd') ? '2nd Sem' : '1st Sem';
+        let defaultVal = `AY ${defaultTerm.academicYear}, ${semShort}`;
 
-        const defaultVal = AcademicYearService.formatTermOptionValue(defAy, defSem);
-        if (forceDefault) {
-            userSelectedAy = false;
+        if (!userSelectedAy && Array.isArray(allStudents) && allStudents.length > 0) {
+            const matchesTerm = (val) => {
+                const ym = val.match(/\d{4}-\d{4}/);
+                const fy = ym ? ym[0].toLowerCase() : '';
+                const want2nd = val.toLowerCase().includes('2nd');
+                return allStudents.some(s => {
+                    const sAy = String(s.academic_year || s.academicYear || '').toLowerCase();
+                    const sSem = String(s.semester || '').toLowerCase();
+                    if (!sAy || sAy === 'n/a') return true;
+                    const yOk = !fy || sAy.includes(fy);
+                    const semOk = want2nd ? sSem.includes('2nd') : (!sSem || sSem.includes('1st'));
+                    return yOk && semOk;
+                });
+            };
+            if (!matchesTerm(defaultVal)) {
+                const firstWithAy = allStudents.find(s => /^\d{4}-\d{4}$/.test(String(s.academic_year || s.academicYear || '').trim()));
+                if (firstWithAy) {
+                    const fAy = String(firstWithAy.academic_year || firstWithAy.academicYear).trim();
+                    const fSem = String(firstWithAy.semester || '').toLowerCase().includes('2nd') ? '2nd Sem' : '1st Sem';
+                    defaultVal = `AY ${fAy}, ${fSem}`;
+                }
+            }
         }
+
         const curVal = (forceDefault || !userSelectedAy) ? defaultVal : (filterAyEl.value || defaultVal);
 
-        const optionValues = ['All'];
         let opts = [`<option value="All" ${curVal === 'All' ? 'selected' : ''}>All Academic Years</option>`];
         years.forEach(y => {
-            semesters.forEach(sem => {
-                const optVal = AcademicYearService.formatTermOptionValue(y, sem);
-                if (!optVal || optionValues.includes(optVal)) return;
-                optionValues.push(optVal);
-                opts.push(`<option value="${optVal}" ${curVal === optVal ? 'selected' : ''}>${optVal}</option>`);
-            });
+            opts.push(`<option value="AY ${y}, 1st Sem" ${curVal === `AY ${y}, 1st Sem` ? 'selected' : ''}>AY ${y}, 1st Sem</option>`);
+            opts.push(`<option value="AY ${y}, 2nd Sem" ${curVal === `AY ${y}, 2nd Sem` ? 'selected' : ''}>AY ${y}, 2nd Sem</option>`);
         });
         filterAyEl.innerHTML = opts.join('');
-        if (optionValues.includes(curVal)) {
+        if (opts.some(o => o.includes(`value="${curVal}"`))) {
             filterAyEl.value = curVal;
         } else {
             filterAyEl.value = defaultVal;
@@ -211,24 +142,14 @@ async function populateStudentGranteesTerms(forceDefault = false) {
     } catch (_) { }
 }
 
-if (typeof window.__studentGranteesTermsUnsub === 'function') {
-    try { window.__studentGranteesTermsUnsub(); } catch (_) { }
-}
-window.__studentGranteesTermsUnsub = AcademicYearService.onTermsUpdated(async () => {
+AcademicYearService.onTermsUpdated(async () => {
     await populateStudentGranteesTerms();
     applyFilters();
 });
 
-if (typeof window.__studentGranteesDefaultTermUnsub === 'function') {
-    try { window.__studentGranteesDefaultTermUnsub(); } catch (_) { }
-}
-window.__studentGranteesDefaultTermUnsub = AcademicYearService.onDefaultTermUpdated(async (newTerm) => {
-    userSelectedAy = false;
+AcademicYearService.onDefaultTermUpdated(async () => {
     await populateStudentGranteesTerms(true);
     applyFilters();
-    const ay = AcademicYearService.normalizeAcademicYear(newTerm?.academicYear || AcademicYearService.getDefaultTerm().academicYear);
-    const sem = AcademicYearService.normalizeSemester(newTerm?.semester || AcademicYearService.getDefaultTerm().semester);
-    showTermSyncToast(`Submission period synced with Registrar: AY ${ay} • ${sem}`);
 });
 
 // Modal Elements
@@ -251,9 +172,6 @@ async function loadStudents() {
             </td></tr>`;
             if (window.lucide) window.lucide.createIcons();
         }
-
-        // Sync Registrar's authoritative Current Academic Year & Semester first
-        await AcademicYearService.fetchSystemDefaultTerm();
 
         allStudents = await StudentSyncService.loadAndSyncStudents();
         await populateStudentGranteesTerms();
@@ -315,8 +233,7 @@ function applyFilters() {
         const saStr = String(s.saNumber || s.sa_number || s.documents?.saNumber || s.documents?.atmExtractedSaNumber || s.familyDetails?.saNumber || '').toLowerCase();
         const matchSearch = !search || name.includes(search) || id.includes(search) || email.includes(search) || prog.includes(search) || saStr.includes(search);
 
-        const effectiveStatus = getEffectiveStatusForSelectedPeriod(s);
-        const currentStatus = (effectiveStatus || '').toLowerCase();
+        const currentStatus = (s.status || '').toLowerCase();
         let matchStatus = status === 'All';
         if (!matchStatus) {
             const stLower = status.toLowerCase();
@@ -363,24 +280,21 @@ function applyFilters() {
         const ay = filterAy ? filterAy.value : 'All';
         let matchAy = ay === 'All';
         if (!matchAy) {
-            const parsedFilter = parseSelectedTermFromFilter(ay);
-            const rawSAy = String(s.academic_year || s.academicYear || '').trim();
-            const rawSSem = String(s.semester || '').trim();
-            const sAyNorm = AcademicYearService.normalizeAcademicYear(rawSAy);
-            const sSemNorm = AcademicYearService.normalizeSemester(rawSSem);
-
-            const filterYear = parsedFilter?.academicYear || '';
-            const filterSem = parsedFilter?.semester || '';
-
-            const matchYear = !filterYear || !rawSAy || rawSAy.toLowerCase() === 'n/a' || sAyNorm === filterYear;
+            const sAy = (s.academic_year || s.academicYear || '').toLowerCase();
+            const sSem = (s.semester || '').toLowerCase();
+            const yearMatch = ay.match(/\d{4}-\d{4}/);
+            const filterYear = yearMatch ? yearMatch[0].toLowerCase() : '';
+            const matchYear = !filterYear || !sAy || sAy === 'n/a' || sAy.includes(filterYear);
 
             let matchSemester = true;
-            if (filterSem) {
-                if (!rawSSem) {
-                    matchSemester = filterSem.toLowerCase().includes('1st');
-                } else {
-                    matchSemester = sSemNorm.toLowerCase() === filterSem.toLowerCase();
-                }
+            const ayLower = ay.toLowerCase();
+            if (ayLower.includes('1st')) {
+                if (sSem.includes('2nd') || sSem.includes('summer')) matchSemester = false;
+                else if (sSem && !sSem.includes('1st')) matchSemester = false;
+            } else if (ayLower.includes('2nd')) {
+                if (!sSem.includes('2nd')) matchSemester = false;
+            } else if (ayLower.includes('summer')) {
+                if (!sSem.includes('summer')) matchSemester = false;
             }
 
             matchAy = matchYear && matchSemester;
@@ -432,10 +346,9 @@ function getStatusBadge(status) {
 
 function renderTable() {
     if (filteredStudents.length === 0) {
-        const selectedTermLabel = (filterAy && filterAy.value && filterAy.value !== 'All') ? ` for ${filterAy.value}` : '';
         tableBody.innerHTML = `<tr><td colspan="10" style="text-align: center; padding: 40px; color: var(--text-secondary);">
             <i class="icon-users" style="font-size: 32px; opacity: 0.5; display: block; margin-bottom: 8px;"></i>
-            No students found matching your filters${selectedTermLabel}.
+            No students found matching your filters.
         </td></tr>`;
         pageInfo.textContent = '0 results';
         if (window.lucide) window.lucide.createIcons();
@@ -500,7 +413,7 @@ function renderTable() {
                     </span>
                 </td>
                 <td style="padding: 12px; font-size: 13px; color: var(--text-secondary);">${s.scholarYearLevel || '<span style="color: var(--text-secondary); font-style: italic; font-size: 12px;">Not specified</span>'}</td>
-                <td style="padding: 12px;">${getStatusBadge(getEffectiveStatusForSelectedPeriod(s))}</td>
+                <td style="padding: 12px;">${getStatusBadge(s.status)}</td>
                 <td style="padding: 12px; font-size: 13px; color: var(--text-secondary);">${saDisplay}</td>
                 <td style="padding: 12px; font-size: 13px; color: var(--text-secondary);">${birthdate}</td>
                 <td style="padding: 12px 20px;">
@@ -897,12 +810,9 @@ function showStudentModal(student) {
              ${initials}
            </div>`;
 
-    const activeRequiredTerm = AcademicYearService.getDefaultTerm();
-    const requiredPeriodDisplay = `AY ${activeRequiredTerm.academicYear} • ${activeRequiredTerm.semester}`;
-    const effectiveStatus = getEffectiveStatusForSelectedPeriod(student);
-    const statusBadge = getStatusBadge(effectiveStatus);
-    const isApproved = (effectiveStatus || '').toLowerCase() === 'approved' || (effectiveStatus || '').toLowerCase() === 'verified';
-    const isNoSubmission = (effectiveStatus || '').toLowerCase().includes('no submission') || !effectiveStatus;
+    const statusBadge = getStatusBadge(student.status);
+    const isApproved = (student.status || '').toLowerCase() === 'approved' || (student.status || '').toLowerCase() === 'verified';
+    const isNoSubmission = (student.status || '').toLowerCase().includes('no submission') || !student.status;
 
     // Helper to render doc item
     function renderDocItem(title, url, iconName = 'icon-image') {
@@ -964,9 +874,6 @@ function showStudentModal(student) {
                     </span>
                     <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #1E40AF; background: #EFF6FF; border: 1px solid #BFDBFE; padding: 4px 10px; border-radius: 8px;">
                         <i class="icon-layers" style="font-size: 12px;"></i> ${resolveGranteeBatch(student)}
-                    </span>
-                    <span style="display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: #059669; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25); padding: 4px 10px; border-radius: 8px;">
-                        <i class="icon-calendar" style="font-size: 12px;"></i> Required Period: ${requiredPeriodDisplay}
                     </span>
                 </div>
             </div>
@@ -1635,23 +1542,6 @@ function setupRealtimeStudentSubscription() {
             .on('postgres_changes', { event: '*', schema: 'public', table: 'student_grantees' }, (payload) => {
                 console.log('[Realtime] students change in student_records:', payload.eventType);
                 loadStudents();
-            })
-            .on('postgres_changes', {
-                event: '*',
-                schema: 'public',
-                table: 'notifications',
-                filter: 'studentId=eq.system_current_academic_term'
-            }, async (payload) => {
-                const row = payload?.new;
-                if (!row || row.title !== 'current_academic_term' || !row.message) return;
-                try {
-                    const parsed = typeof row.message === 'string' ? JSON.parse(row.message) : row.message;
-                    const ay = parsed?.academicYear || parsed?.academic_year;
-                    const sem = parsed?.semester;
-                    if (ay && sem) {
-                        AcademicYearService.setDefaultTerm(ay, sem, { broadcast: true, syncApi: false, forceBroadcast: true });
-                    }
-                } catch (_) { }
             })
             .subscribe((status) => {
                 if (status === 'SUBSCRIBED') {

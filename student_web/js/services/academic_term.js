@@ -3,22 +3,14 @@
 
 const STORAGE_KEY_AY = 'scholardoc_active_academic_year';
 const STORAGE_KEY_SEM = 'scholardoc_active_semester';
-const SHARED_DEFAULT_TERM_KEY = 'scholardoc_system_default_term';
-const BROADCAST_CHANNEL_NAME = 'scholardoc_terms_sync_channel';
-const TERM_UPDATED_EVENT = 'scholardoc:academic-term-updated';
-const CURRENT_TERM_REGISTRY_STUDENT_ID = 'system_current_academic_term';
-const CURRENT_TERM_REGISTRY_TITLE = 'current_academic_term';
 
-export const DEFAULT_ACADEMIC_YEAR = '2026-2027';
+export const DEFAULT_ACADEMIC_YEAR = '2024-2025';
 export const DEFAULT_SEMESTER = '1st Semester';
 
 let _currentTerm = {
     academicYear: DEFAULT_ACADEMIC_YEAR,
     semester: DEFAULT_SEMESTER
 };
-let _realtimeTermChannel = null;
-let _broadcastChannel = null;
-let _realtimeSyncInitialized = false;
 
 /**
  * Normalizes any representation of an Academic Year into standard "YYYY-YYYY" format.
@@ -135,10 +127,8 @@ export function getCurrentTerm() {
     return createTerm(_currentTerm.academicYear, _currentTerm.semester);
 }
 
-export function setActiveTerm(academicYear, semester, { emit = true } = {}) {
-    const prev = { ..._currentTerm };
+export function setActiveTerm(academicYear, semester) {
     const term = createTerm(academicYear, semester);
-    const changed = !termsEqual(prev, term);
     _currentTerm = {
         academicYear: term.academicYear,
         semester: term.semester
@@ -148,99 +138,49 @@ export function setActiveTerm(academicYear, semester, { emit = true } = {}) {
         localStorage.setItem(STORAGE_KEY_SEM, term.semester);
     } catch (_) {}
     window.currentAcademicTerm = term;
-    if (emit && changed) {
-        try {
-            window.dispatchEvent(new CustomEvent(TERM_UPDATED_EVENT, { detail: term }));
-        } catch (_) {}
-    }
     return term;
 }
 
 /**
- * Syncs the active academic period using authoritative Registrar sources first:
+ * Syncs the active academic period using the same 6-tier cascade as Mobile App:
  * 1. Backend REST API (/api/academic-term/current)
- * 2. Supabase notifications Registrar term registry (system_current_academic_term)
- * 3. Supabase system_settings
- * 4. Shared browser default term cache (scholardoc_system_default_term)
- * 5. Student grantee record / annex_form_2 / localStorage fallback
+ * 2. Supabase system_settings
+ * 3. Student grantee record (if studentUid provided)
+ * 4. Supabase annex_form_2 latest record
+ * 5. Supabase student_grantees latest configured record
+ * 6. localStorage cache / default fallback
  */
 export async function syncActiveTerm({ supabaseClient, studentUid } = {}) {
     const sb = supabaseClient || window.supabaseClient;
 
     // Load cached first so getCurrentTerm() is never stale during network wait
     try {
-        const sharedRaw = localStorage.getItem(SHARED_DEFAULT_TERM_KEY);
-        if (sharedRaw) {
-            const parsed = JSON.parse(sharedRaw);
-            if (parsed?.academicYear && parsed?.semester) {
-                _currentTerm = {
-                    academicYear: normalizeYear(parsed.academicYear),
-                    semester: normalizeSemester(parsed.semester)
-                };
-            }
-        } else {
-            const cachedAy = localStorage.getItem(STORAGE_KEY_AY);
-            const cachedSem = localStorage.getItem(STORAGE_KEY_SEM);
-            if (cachedAy && cachedSem) {
-                _currentTerm = {
-                    academicYear: normalizeYear(cachedAy),
-                    semester: normalizeSemester(cachedSem)
-                };
-            }
+        const cachedAy = localStorage.getItem(STORAGE_KEY_AY);
+        const cachedSem = localStorage.getItem(STORAGE_KEY_SEM);
+        if (cachedAy && cachedSem) {
+            _currentTerm = {
+                academicYear: normalizeYear(cachedAy),
+                semester: normalizeSemester(cachedSem)
+            };
         }
     } catch (_) {}
-
-    const authoritativeCandidates = [];
 
     // 1. Backend REST API
     try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 4000);
-        const res = await fetch('/api/academic-term/current', { cache: 'no-store', signal: controller.signal });
+        const res = await fetch('/api/academic-term/current', { signal: controller.signal });
         clearTimeout(timer);
         if (res.ok) {
             const data = await res.json();
             if (data?.academicYear && data?.semester) {
-                const ts = data.updatedAt ? new Date(data.updatedAt).getTime() : 0;
-                authoritativeCandidates.push({
-                    academicYear: data.academicYear,
-                    semester: data.semester,
-                    updatedAt: isNaN(ts) ? 0 : ts,
-                    priority: 2
-                });
+                return setActiveTerm(data.academicYear, data.semester);
             }
         }
     } catch (_) {}
 
-    // 2. Supabase Registrar notifications registry (guaranteed writable & Realtime-synced)
+    // 2. Supabase system_settings
     if (sb) {
-        try {
-            const { data } = await sb
-                .from('notifications')
-                .select('message, timestamp')
-                .eq('studentId', CURRENT_TERM_REGISTRY_STUDENT_ID)
-                .eq('title', CURRENT_TERM_REGISTRY_TITLE)
-                .order('timestamp', { ascending: false })
-                .limit(1);
-            if (Array.isArray(data) && data.length > 0 && data[0].message) {
-                const parsed = typeof data[0].message === 'string'
-                    ? JSON.parse(data[0].message)
-                    : data[0].message;
-                const ay = parsed?.academicYear || parsed?.academic_year || '';
-                const sem = parsed?.semester || '';
-                if (ay && sem) {
-                    const ts = new Date(parsed?.updatedAt || parsed?.updated_at || data[0].timestamp || 0).getTime();
-                    authoritativeCandidates.push({
-                        academicYear: ay,
-                        semester: sem,
-                        updatedAt: isNaN(ts) ? 0 : ts,
-                        priority: 3
-                    });
-                }
-            }
-        } catch (_) {}
-
-        // 3. Supabase system_settings
         try {
             const { data } = await sb
                 .from('system_settings')
@@ -249,15 +189,12 @@ export async function syncActiveTerm({ supabaseClient, studentUid } = {}) {
             if (Array.isArray(data) && data.length > 0) {
                 let ay = '';
                 let sem = '';
-                let ts = 0;
                 for (const row of data) {
                     if (row.key === 'academic_term') {
                         const val = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
                         if (val && typeof val === 'object') {
                             ay = val.academic_year || val.academicYear || '';
                             sem = val.semester || '';
-                            const parsedTs = new Date(val.updated_at || val.updatedAt || 0).getTime();
-                            if (!isNaN(parsedTs)) ts = parsedTs;
                             break;
                         }
                     } else if (row.key === 'current_academic_year') {
@@ -266,42 +203,11 @@ export async function syncActiveTerm({ supabaseClient, studentUid } = {}) {
                         sem = String(row.value || '');
                     }
                 }
-                if (ay && sem) {
-                    authoritativeCandidates.push({
-                        academicYear: ay,
-                        semester: sem,
-                        updatedAt: ts,
-                        priority: 1
-                    });
-                }
+                if (ay && sem) return setActiveTerm(ay, sem);
             }
         } catch (_) {}
-    }
 
-    if (authoritativeCandidates.length > 0) {
-        authoritativeCandidates.sort((a, b) => {
-            if ((b.updatedAt || 0) !== (a.updatedAt || 0)) {
-                return (b.updatedAt || 0) - (a.updatedAt || 0);
-            }
-            return (b.priority || 0) - (a.priority || 0);
-        });
-        const winner = authoritativeCandidates[0];
-        return setActiveTerm(winner.academicYear, winner.semester);
-    }
-
-    // 4. Shared browser localStorage setting (same-browser Registrar fallback)
-    try {
-        const sharedRaw = localStorage.getItem(SHARED_DEFAULT_TERM_KEY);
-        if (sharedRaw) {
-            const parsed = JSON.parse(sharedRaw);
-            if (parsed?.academicYear && parsed?.semester) {
-                return setActiveTerm(parsed.academicYear, parsed.semester);
-            }
-        }
-    } catch (_) {}
-
-    // 5. Fallback: Student grantee record & annex_form_2
-    if (sb) {
+        // 3. Student grantee record
         if (studentUid) {
             try {
                 const { data } = await sb
@@ -317,6 +223,7 @@ export async function syncActiveTerm({ supabaseClient, studentUid } = {}) {
             } catch (_) {}
         }
 
+        // 4. annex_form_2 latest configured term
         try {
             const { data } = await sb
                 .from('annex_form_2')
@@ -330,106 +237,6 @@ export async function syncActiveTerm({ supabaseClient, studentUid } = {}) {
     }
 
     return setActiveTerm(_currentTerm.academicYear, _currentTerm.semester);
-}
-
-/**
- * Starts real-time synchronization for Registrar Current Semester & AY updates
- * across BroadcastChannel, cross-tab localStorage, and Supabase Realtime.
- */
-export function startRealtimeTermSync({ supabaseClient } = {}) {
-    const sb = supabaseClient || window.supabaseClient;
-
-    if (!_realtimeSyncInitialized) {
-        _realtimeSyncInitialized = true;
-
-        try {
-            if (typeof BroadcastChannel !== 'undefined') {
-                _broadcastChannel = new BroadcastChannel(BROADCAST_CHANNEL_NAME);
-                _broadcastChannel.addEventListener('message', (event) => {
-                    if (event.data?.type === 'DEFAULT_TERM_UPDATED' && event.data.term) {
-                        const { academicYear, semester } = event.data.term;
-                        if (academicYear && semester) {
-                            setActiveTerm(academicYear, semester, { emit: true });
-                        }
-                    }
-                });
-            }
-        } catch (_) {}
-
-        window.addEventListener('storage', (e) => {
-            if (e.key === SHARED_DEFAULT_TERM_KEY && e.newValue) {
-                try {
-                    const parsed = JSON.parse(e.newValue);
-                    if (parsed?.academicYear && parsed?.semester) {
-                        setActiveTerm(parsed.academicYear, parsed.semester, { emit: true });
-                    }
-                } catch (_) {}
-            } else if (e.key === STORAGE_KEY_AY || e.key === STORAGE_KEY_SEM) {
-                const ay = localStorage.getItem(STORAGE_KEY_AY);
-                const sem = localStorage.getItem(STORAGE_KEY_SEM);
-                if (ay && sem) {
-                    setActiveTerm(ay, sem, { emit: true });
-                }
-            }
-        });
-    }
-
-    if (sb && typeof sb.channel === 'function' && !_realtimeTermChannel) {
-        try {
-            _realtimeTermChannel = sb
-                .channel('student-portal-academic-term-sync')
-                .on('postgres_changes', {
-                    event: '*',
-                    schema: 'public',
-                    table: 'notifications',
-                    filter: `studentId=eq.${CURRENT_TERM_REGISTRY_STUDENT_ID}`
-                }, (payload) => {
-                    const row = payload?.new;
-                    if (!row || row.title !== CURRENT_TERM_REGISTRY_TITLE || !row.message) return;
-                    try {
-                        const parsed = typeof row.message === 'string' ? JSON.parse(row.message) : row.message;
-                        const ay = parsed?.academicYear || parsed?.academic_year;
-                        const sem = parsed?.semester;
-                        if (ay && sem) {
-                            setActiveTerm(ay, sem, { emit: true });
-                        }
-                    } catch (_) {}
-                })
-                .on('postgres_changes', {
-                    event: '*',
-                    schema: 'public',
-                    table: 'system_settings'
-                }, (payload) => {
-                    const row = payload?.new;
-                    if (!row || row.key !== 'academic_term' || !row.value) return;
-                    try {
-                        const val = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
-                        const ay = val?.academic_year || val?.academicYear;
-                        const sem = val?.semester;
-                        if (ay && sem) {
-                            setActiveTerm(ay, sem, { emit: true });
-                        }
-                    } catch (_) {}
-                })
-                .subscribe();
-        } catch (err) {
-            console.warn('[AcademicTermService] Realtime term subscription failed:', err);
-        }
-    }
-}
-
-export function stopRealtimeTermSync() {
-    if (_realtimeTermChannel && window.supabaseClient) {
-        try { window.supabaseClient.removeChannel(_realtimeTermChannel); } catch (_) {}
-        _realtimeTermChannel = null;
-    }
-}
-
-export function onTermUpdated(callback) {
-    if (typeof callback !== 'function') return () => {};
-    const handler = (e) => callback(e.detail || getCurrentTerm());
-    window.addEventListener(TERM_UPDATED_EVENT, handler);
-    return () => window.removeEventListener(TERM_UPDATED_EVENT, handler);
 }
 
 /**
@@ -457,8 +264,8 @@ export function evaluateSubmissionForTerm(profile, targetTerm) {
         pdfUrl || frontUrl || backUrl || atmUrl || corUrl || depositUrl || submittedAt
     );
 
-    const subAy = String(docs.corAcademicYear || docs.academicYear || profile?.academicYear || profile?.academic_year || '').trim();
-    const subSem = String(docs.corSemester || docs.semester || profile?.semester || '').trim();
+    const subAy = String(profile?.academicYear || profile?.academic_year || docs.academicYear || docs.corAcademicYear || '').trim();
+    const subSem = String(profile?.semester || docs.semester || docs.corSemester || '').trim();
 
     let termMatches = false;
     if (subAy && subSem) {
@@ -522,9 +329,6 @@ export const AcademicTermService = {
     getCurrentTerm,
     setActiveTerm,
     syncActiveTerm,
-    startRealtimeTermSync,
-    stopRealtimeTermSync,
-    onTermUpdated,
     evaluateSubmissionForTerm,
     getAvailableTerms
 };

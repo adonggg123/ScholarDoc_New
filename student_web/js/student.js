@@ -9,10 +9,7 @@ import {
 import {
     AcademicTermService,
     syncActiveTerm,
-    getCurrentTerm,
-    startRealtimeTermSync,
-    stopRealtimeTermSync,
-    onTermUpdated
+    getCurrentTerm
 } from './services/academic_term.js';
 import {
     fetchStudentGranteeProfile,
@@ -517,7 +514,6 @@ async function handleStudentLogout({ skipConfirm = false } = {}) {
     }
 
     runViewCleanups();
-    stopRealtimeTermSync();
     if (notificationChannel) {
         try { window.supabaseClient.removeChannel(notificationChannel); } catch (_) {}
     }
@@ -966,15 +962,6 @@ window.AcademicTermService = AcademicTermService;
         studentUid: window.currentStudentUid
     });
     updateTermPill();
-    startRealtimeTermSync({ supabaseClient: window.supabaseClient });
-    onTermUpdated((newTerm) => {
-        updateTermPill();
-        showToast(
-            'Submission Period Updated',
-            `Required submission period is now ${newTerm.displayString}.`,
-            'info'
-        );
-    });
     await setupRealtimeSubscriptions();
     loadView('home');
 })();

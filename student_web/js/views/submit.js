@@ -7,9 +7,7 @@
 import {
     getCurrentTerm,
     syncActiveTerm,
-    evaluateSubmissionForTerm,
-    termsEqual,
-    onTermUpdated
+    evaluateSubmissionForTerm
 } from '../services/academic_term.js';
 import {
     loadImageElement,
@@ -493,7 +491,6 @@ function renderBackIdPreview(dataUrl) {
 
 async function runBackIdOcr() {
     if (!state.backProcessed) return;
-    activeTerm = getCurrentTerm();
     const badge = document.getElementById('back-id-status-badge');
     const fb = document.getElementById('back-id-feedback');
     const zone = document.getElementById('back-id-zone');
@@ -665,7 +662,6 @@ document.getElementById('btn-clear-signature')?.addEventListener('click', () => 
 
 // ─── Generate Landscape A4 ID Packet PDF (Front + Back + 3 Specimen Signatures) ─
 async function generateIdPacketPdf() {
-    activeTerm = getCurrentTerm();
     if (!state.frontProcessed || !state.frontNameMatches) {
         window.showToast?.('Front ID Required', 'Please upload and pass OCR verification for your Front Student ID first.', 'warning');
         return;
@@ -824,7 +820,6 @@ function renderCorUploadedState() {
 
 async function handleCorPdfSelected(file) {
     if (!file) return;
-    activeTerm = getCurrentTerm();
     if (!state.compiledPdfConfirmed) {
         window.showToast?.('Locked', 'Complete and confirm your Student ID & Signature packet first.', 'warning');
         return;
@@ -1095,13 +1090,12 @@ function validateStep1BeforeFinal() {
 }
 
 function renderFinalReviewSummary() {
-    activeTerm = getCurrentTerm();
     const el = document.getElementById('final-review-summary');
     if (!el) return;
     const rows = [
         ['Student Name', getStudentDisplayName(profile)],
         ['Student ID', getStudentNumber(profile) || '—'],
-        ['Required Submission Period', activeTerm.displayString],
+        ['Active Term', activeTerm.displayString],
         ['Landbank SA Number', `${state.saNumber} (${formatMaskedSa(state.saNumber)})`],
         ['ID & 3-Signature Packet', `${state.compiledPdfName || 'ID Packet PDF'} (Verified)`],
         ['Certificate of Registration', `${state.corFileName || 'COR.pdf'} (AI Verified)`],
@@ -1118,7 +1112,6 @@ function renderFinalReviewSummary() {
 
 // ─── Final Submission Commit (100% Mobile App Parity) ───────────────────────
 async function commitFinalSubmission() {
-    activeTerm = getCurrentTerm();
     const confirmBox = document.getElementById('final-confirm-checkbox');
     if (!confirmBox?.checked) {
         window.showToast?.('Confirmation Required', 'Please check the authenticity declaration before submitting.', 'warning');
@@ -1385,86 +1378,7 @@ document.getElementById('input-deposit-file')?.addEventListener('change', (e) =>
     if (file) handleDepositFileSelected(file);
 });
 
-function handleLiveAcademicTermChanged(newTerm) {
-    const nextTerm = newTerm || getCurrentTerm();
-    if (termsEqual(activeTerm, nextTerm)) return;
-    activeTerm = nextTerm;
-
-    const evalRes = evaluateSubmissionForTerm(profile, activeTerm);
-    const termBadge = document.getElementById('submit-active-term-badge');
-    const guideTermLabel = document.getElementById('guide-term-label');
-    const existingBadge = document.getElementById('submit-existing-badge');
-
-    if (termBadge) termBadge.innerHTML = `<i data-lucide="calendar-days"></i> ${escapeHtml(activeTerm.displayString)}`;
-    if (guideTermLabel) guideTermLabel.textContent = activeTerm.displayString;
-    if (existingBadge) {
-        if (evalRes.hasSubmittedForTerm) {
-            existingBadge.textContent = `Submitted for ${activeTerm.semester}`;
-            existingBadge.className = 'badge badge-success';
-        } else {
-            existingBadge.textContent = `Awaiting ${activeTerm.semester} Upload`;
-            existingBadge.className = 'badge badge-warning';
-        }
-    }
-
-    // Invalidate term-bound validations (Back ID sticker, compiled packet, COR PDF) that belong to the previous period
-    const backTermMatches = Boolean(
-        state.backAcademicYear && state.backSemester &&
-        termsEqual({ academicYear: state.backAcademicYear, semester: state.backSemester }, activeTerm)
-    );
-    if (!evalRes.hasSubmittedForTerm && !backTermMatches) {
-        state.stickerValidated = false;
-        state.backAcademicYear = '';
-        state.backSemester = '';
-        state.compiledPdfConfirmed = false;
-        state.compiledPdfBlob = null;
-        state.existingSubmissionPdfUrl = '';
-        state.corValidated = false;
-        state.corResult = null;
-        state.corUrl = '';
-        state.corFile = null;
-        state.corFileName = '';
-
-        const backBadge = document.getElementById('back-id-status-badge');
-        const backFb = document.getElementById('back-id-feedback');
-        const backZone = document.getElementById('back-id-zone');
-        if (backBadge) { backBadge.textContent = 'Re-verification Required'; backBadge.className = 'badge badge-warning'; }
-        if (backFb) backFb.textContent = `Required submission period changed to ${activeTerm.displayString}. Please scan Back ID validation sticker for this term.`;
-        backZone?.classList.remove('verified');
-
-        const corCard = document.getElementById('card-cor-upload');
-        const corSub = document.getElementById('cor-card-subtitle');
-        const corBadge = document.getElementById('cor-status-badge');
-        const corBtn = document.getElementById('btn-cor-upload');
-        const corZone = document.getElementById('cor-dropzone');
-        const corFb = document.getElementById('cor-feedback');
-        corCard?.classList.add('locked-card-overlay');
-        if (corBtn) corBtn.disabled = true;
-        if (corBadge) { corBadge.textContent = 'Locked — Re-verify ID'; corBadge.className = 'badge badge-warning'; }
-        if (corSub) corSub.textContent = `Upload your official COR PDF for ${activeTerm.displayString} after verifying your Student ID for this period.`;
-        if (corFb) corFb.textContent = `COR must match ${activeTerm.displayString}.`;
-        corZone?.classList.remove('verified');
-
-        const compiledStatus = document.getElementById('compiled-pdf-status');
-        if (compiledStatus) {
-            compiledStatus.textContent = `Re-verify your Back ID validation sticker and re-compile your ID packet for ${activeTerm.displayString}.`;
-        }
-        updateIdCardOverallBadge();
-    } else if (state.compiledPdfConfirmed) {
-        const corSub = document.getElementById('cor-card-subtitle');
-        if (corSub) corSub.textContent = `Upload your official COR PDF for ${activeTerm.displayString} (Name, AY & Semester auto-verified).`;
-    }
-
-    if (currentStep === 2) {
-        renderFinalReviewSummary();
-    }
-    if (window.lucide) window.lucide.createIcons();
-}
-
-const unsubscribeTermUpdates = onTermUpdated(handleLiveAcademicTermChanged);
-
 window.registerViewCleanup?.(() => {
-    unsubscribeTermUpdates();
     blobUrls.forEach((u) => { try { URL.revokeObjectURL(u); } catch (_) {} });
     blobUrls.clear();
 });
