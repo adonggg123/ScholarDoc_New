@@ -113,8 +113,12 @@ function findFilePath(urlPath) {
 const SUPABASE_REST_URL = 'https://ywavesulvkqwpsejprxp.supabase.co/rest/v1';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl3YXZlc3Vsdmtxd3BzZWpwcnhwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODEyNTQ5NjcsImV4cCI6MjA5NjgzMDk2N30.2PdPn3Z88Hn0q_1AUlSFjv94wxKSvZaPa_fi2umKHbk';
 
+const ACTIVE_TERM_SETTINGS_ID = 'admin_active_academic_term';
+const ACTIVE_TERM_SETTINGS_TITLE = 'ACTIVE_ACADEMIC_TERM';
 let activeAcademicYear = '2026-2027';
 let activeSemester = '1st Semester';
+let activeTermUpdatedAt = null;
+let lastTermDbSyncMs = 0;
 const GOOGLE_API_KEY = process.env.GOOGLE_API_KEY || 'AIzaSyDKFEf2kVwuCGQQYaeBtsMaeDZiA0sXv_E';
 
 const https = require('https');
@@ -196,51 +200,188 @@ function saveSystemSettings(updates = {}) {
     return merged;
 }
 
+function parseTermTimestampMs(ts) {
+    if (!ts) return 0;
+    const ms = Date.parse(String(ts));
+    return Number.isNaN(ms) ? 0 : ms;
+}
+
 // Load cached system settings from local disk if available
 try {
     const localSettings = getSystemSettings();
     if (localSettings.academicYear) activeAcademicYear = String(localSettings.academicYear).trim();
     if (localSettings.semester) activeSemester = String(localSettings.semester).trim();
+    if (localSettings.term_updated_at || localSettings.updated_at) {
+        activeTermUpdatedAt = String(localSettings.term_updated_at || localSettings.updated_at).trim();
+    }
     console.log(`[Academic Term] Initialized from local system_settings.json: AY ${activeAcademicYear} • ${activeSemester}`);
 } catch (e) {
     console.warn('[Academic Term] Could not read local system_settings.json:', e.message);
 }
 
-// Dynamic academic period synchronization with Supabase
-async function syncAcademicTermFromDb() {
+// Persist authoritative active academic term to Supabase (shared across Super Admin, Registrar, Server & Mobile)
+async function persistActiveTermToSupabase(academicYear, semester, updatedAtIso) {
+    const cleanAy = String(academicYear || '').trim();
+    const cleanSem = String(semester || '').trim();
+    if (!cleanAy || !cleanSem) return false;
+    const tsIso = updatedAtIso || new Date().toISOString();
+    const payloadStr = JSON.stringify({
+        academicYear: cleanAy,
+        semester: cleanSem,
+        updated_at: tsIso
+    });
+    const headers = {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+    };
+
     try {
-        const headers = {
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-        };
-        // 1. Try system_settings
-        const res = await fetch(`${SUPABASE_REST_URL}/system_settings?key=in.(current_academic_year,current_semester,academic_term)`, { headers });
-        if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data) && data.length > 0) {
-                for (const row of data) {
-                    if (row.key === 'current_academic_year' && row.value) activeAcademicYear = String(row.value).trim();
-                    if (row.key === 'current_semester' && row.value) activeSemester = String(row.value).trim();
-                    if (row.key === 'academic_term' && typeof row.value === 'object') {
-                        if (row.value.academic_year) activeAcademicYear = String(row.value.academic_year).trim();
-                        if (row.value.semester) activeSemester = String(row.value.semester).trim();
+        const existingRes = await fetch(
+            `${SUPABASE_REST_URL}/notifications?studentId=eq.${encodeURIComponent(ACTIVE_TERM_SETTINGS_ID)}&select=id&order=timestamp.desc&limit=1`,
+            { headers, signal: AbortSignal.timeout(4000) }
+        );
+        if (existingRes.ok) {
+            const existingRows = await existingRes.json();
+            if (Array.isArray(existingRows) && existingRows.length > 0 && existingRows[0].id) {
+                const patchRes = await fetch(
+                    `${SUPABASE_REST_URL}/notifications?id=eq.${encodeURIComponent(existingRows[0].id)}`,
+                    {
+                        method: 'PATCH',
+                        headers,
+                        signal: AbortSignal.timeout(4000),
+                        body: JSON.stringify({
+                            title: ACTIVE_TERM_SETTINGS_TITLE,
+                            message: payloadStr,
+                            type: 'system_activity',
+                            isRead: true,
+                            timestamp: tsIso
+                        })
                     }
+                );
+                if (patchRes.ok) return true;
+            }
+        }
+
+        const insertRes = await fetch(`${SUPABASE_REST_URL}/notifications`, {
+            method: 'POST',
+            headers,
+            signal: AbortSignal.timeout(4000),
+            body: JSON.stringify({
+                studentId: ACTIVE_TERM_SETTINGS_ID,
+                title: ACTIVE_TERM_SETTINGS_TITLE,
+                message: payloadStr,
+                type: 'system_activity',
+                isRead: true,
+                timestamp: tsIso
+            })
+        });
+        return insertRes.ok;
+    } catch (err) {
+        console.warn('[Academic Term] Could not persist active term to Supabase:', err.message);
+        return false;
+    }
+}
+
+// Dynamic academic period synchronization with Supabase
+async function syncAcademicTermFromDb({ force = false } = {}) {
+    const nowMs = Date.now();
+    if (!force && lastTermDbSyncMs > 0 && (nowMs - lastTermDbSyncMs) < 2000) {
+        return;
+    }
+    lastTermDbSyncMs = nowMs;
+
+    const headers = {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+        'Content-Type': 'application/json'
+    };
+
+    // 1. Authoritative admin-configured active term stored in Supabase notifications channel
+    try {
+        const res = await fetch(
+            `${SUPABASE_REST_URL}/notifications?studentId=eq.${encodeURIComponent(ACTIVE_TERM_SETTINGS_ID)}&select=id,message,timestamp&order=timestamp.desc&limit=1`,
+            { headers, signal: AbortSignal.timeout(3500) }
+        );
+        if (res.ok) {
+            const rows = await res.json();
+            if (Array.isArray(rows) && rows.length > 0) {
+                const row = rows[0];
+                let parsed = null;
+                try {
+                    parsed = typeof row.message === 'string' ? JSON.parse(row.message) : row.message;
+                } catch (_) {}
+                const remoteAy = String(parsed?.academicYear || parsed?.academic_year || '').trim();
+                const remoteSem = String(parsed?.semester || '').trim();
+                const remoteTs = String(parsed?.updated_at || row.timestamp || '').trim();
+
+                if (remoteAy && remoteSem) {
+                    const remoteMs = parseTermTimestampMs(remoteTs);
+                    const localMs = parseTermTimestampMs(activeTermUpdatedAt);
+                    if (!localMs || remoteMs >= localMs) {
+                        const changed = remoteAy !== activeAcademicYear || remoteSem !== activeSemester;
+                        activeAcademicYear = remoteAy;
+                        activeSemester = remoteSem;
+                        if (remoteTs) activeTermUpdatedAt = remoteTs;
+                        if (changed) {
+                            try {
+                                saveSystemSettings({
+                                    academicYear: activeAcademicYear,
+                                    semester: activeSemester,
+                                    term_updated_at: activeTermUpdatedAt || new Date().toISOString()
+                                });
+                            } catch (_) {}
+                            console.log(`[Academic Term] Synchronized from admin settings: AY ${activeAcademicYear} • ${activeSemester}`);
+                        }
+                    }
+                    return;
                 }
-                console.log(`[Academic Term] Synchronized from system_settings: AY ${activeAcademicYear} • ${activeSemester}`);
-                return;
             }
         }
     } catch (_) {}
 
-    // 2. Fallback to latest annex_form_2 record configured by Super Admin/Registrar
+    // 2. Fallback: system_settings table (if provisioned)
     try {
-        const headers = {
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-        };
-        const f2Res = await fetch(`${SUPABASE_REST_URL}/annex_form_2?select=academic_year,semester&order=created_at.desc&limit=1`, { headers });
+        const res = await fetch(`${SUPABASE_REST_URL}/system_settings?key=in.(current_academic_year,current_semester,academic_term)`, {
+            headers,
+            signal: AbortSignal.timeout(3000)
+        });
+        if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data) && data.length > 0) {
+                let ay = '';
+                let sem = '';
+                let objAy = '';
+                let objSem = '';
+                for (const row of data) {
+                    if (row.key === 'current_academic_year' && row.value) ay = String(row.value).trim();
+                    if (row.key === 'current_semester' && row.value) sem = String(row.value).trim();
+                    if (row.key === 'academic_term' && row.value && typeof row.value === 'object') {
+                        if (row.value.academic_year || row.value.academicYear) objAy = String(row.value.academic_year || row.value.academicYear).trim();
+                        if (row.value.semester) objSem = String(row.value.semester).trim();
+                    }
+                }
+                const resolvedAy = objAy || ay;
+                const resolvedSem = objSem || sem;
+                if (resolvedAy && resolvedSem) {
+                    activeAcademicYear = resolvedAy;
+                    activeSemester = resolvedSem;
+                    console.log(`[Academic Term] Synchronized from system_settings: AY ${activeAcademicYear} • ${activeSemester}`);
+                    return;
+                }
+            }
+        }
+    } catch (_) {}
+
+    // Only fall back to historical tables if no explicit admin setting has ever been configured
+    if (activeTermUpdatedAt) return;
+
+    // 3. Fallback to latest annex_form_2 record configured by Super Admin/Registrar
+    try {
+        const f2Res = await fetch(`${SUPABASE_REST_URL}/annex_form_2?select=academic_year,semester&order=created_at.desc&limit=1`, {
+            headers,
+            signal: AbortSignal.timeout(3000)
+        });
         if (f2Res.ok) {
             const f2Data = await f2Res.json();
             if (Array.isArray(f2Data) && f2Data.length > 0) {
@@ -253,14 +394,12 @@ async function syncAcademicTermFromDb() {
         }
     } catch (_) {}
 
-    // 3. Fallback to latest student_grantees record
+    // 4. Fallback to latest student_grantees record
     try {
-        const headers = {
-            'apikey': SUPABASE_ANON_KEY,
-            'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
-            'Content-Type': 'application/json'
-        };
-        const sgRes = await fetch(`${SUPABASE_REST_URL}/student_grantees?select=academic_year,semester&order=created_at.desc&limit=1`, { headers });
+        const sgRes = await fetch(`${SUPABASE_REST_URL}/student_grantees?select=academic_year,semester&order=created_at.desc&limit=1`, {
+            headers,
+            signal: AbortSignal.timeout(3000)
+        });
         if (sgRes.ok) {
             const sgData = await sgRes.json();
             if (Array.isArray(sgData) && sgData.length > 0) {
@@ -273,8 +412,8 @@ async function syncAcademicTermFromDb() {
         }
     } catch (_) {}
 }
-syncAcademicTermFromDb();
-setTimeout(syncAcademicTermFromDb, 3000);
+syncAcademicTermFromDb({ force: true });
+setTimeout(() => syncAcademicTermFromDb({ force: true }), 3000);
 
 const OCR_SPACE_KEYS = [
     'K88828859988957',
@@ -7170,10 +7309,15 @@ const server = http.createServer(async (req, res) => {
 
     // ── API: Get Current Academic Period ─────────────────────────────────
     if (urlPath === '/api/academic-term/current' && req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        await syncAcademicTermFromDb();
+        res.writeHead(200, {
+            'Content-Type': 'application/json',
+            'Cache-Control': 'no-store, no-cache, must-revalidate'
+        });
         res.end(JSON.stringify({
             academicYear: activeAcademicYear,
             semester: activeSemester,
+            updated_at: activeTermUpdatedAt,
             displayString: `AY ${activeAcademicYear} • ${activeSemester}`
         }));
         return;
@@ -7342,13 +7486,21 @@ const server = http.createServer(async (req, res) => {
                 const base64Image = parsed.image;
                 const expectedBirthdate = parsed.expectedBirthdate || parsed.birthdate;
 
+                if (!parsed.academicYear && !parsed.currentYear || !parsed.semester && !parsed.currentSem) {
+                    await syncAcademicTermFromDb();
+                }
+                const targetYear = parsed.academicYear || parsed.currentYear || activeAcademicYear;
+                const targetSem = parsed.semester || parsed.currentSem || activeSemester;
+                const normTargetYear = normalizeYear(targetYear);
+                const normTargetSem = normalizeSemester(targetSem);
+
                 if (!base64Image) {
                     res.writeHead(400, { 'Content-Type': 'application/json' });
                     res.end(JSON.stringify({ success: false, error: 'No image provided' }));
                     return;
                 }
 
-                const cacheKey = getSha256(`sticker:${expectedBirthdate || ''}:${base64Image}`);
+                const cacheKey = getSha256(`sticker:${expectedBirthdate || ''}:${normTargetYear}:${normTargetSem}:${base64Image}`);
                 const cachedRes = getFromCache(documentAiEndpointCache, cacheKey);
                 if (cachedRes) {
                     res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -7357,7 +7509,7 @@ const server = http.createServer(async (req, res) => {
                 }
 
                 const { text, engine } = await callDocumentOcr(base64Image, { isSticker: true });
-                const parsedSticker = parseStickerText(text) || {};
+                const parsedSticker = parseStickerText(text, targetYear, targetSem) || {};
                 const birthdateRes = verifyBirthdateMatch(text, expectedBirthdate) || {};
 
                 const responseData = {
@@ -7439,6 +7591,9 @@ const server = http.createServer(async (req, res) => {
                 const parsed = JSON.parse(body || '{}');
                 const base64Image = parsed.image;
                 const expectedBirthdate = parsed.expectedBirthdate || parsed.birthdate;
+                if ((!parsed.academicYear && !parsed.currentYear) || (!parsed.semester && !parsed.currentSem)) {
+                    await syncAcademicTermFromDb();
+                }
                 const targetYear = parsed.academicYear || parsed.currentYear || activeAcademicYear;
                 const targetSem = parsed.semester || parsed.currentSem || activeSemester;
                 const normTargetYear = normalizeYear(targetYear);
@@ -7619,21 +7774,27 @@ const server = http.createServer(async (req, res) => {
         req.on('data', chunk => body += chunk);
         req.on('end', async () => {
             try {
-                const { academicYear, semester } = JSON.parse(body || '{}');
+                const { academicYear, semester, updated_at } = JSON.parse(body || '{}');
                 if (academicYear) activeAcademicYear = String(academicYear).trim();
                 if (semester) activeSemester = String(semester).trim();
+                activeTermUpdatedAt = (updated_at && String(updated_at).trim()) || new Date().toISOString();
+                lastTermDbSyncMs = Date.now();
 
                 // Persist to local disk system_settings.json preserving appearance
                 try {
                     saveSystemSettings({
                         academicYear: activeAcademicYear,
-                        semester: activeSemester
+                        semester: activeSemester,
+                        term_updated_at: activeTermUpdatedAt
                     });
                 } catch (fsErr) {
                     console.warn('[Academic Term] Could not save system_settings.json:', fsErr.message);
                 }
 
-                // Persist to Supabase system_settings
+                // Persist to Supabase authoritative active term record (shared with Super Admin, Registrar & Mobile App)
+                await persistActiveTermToSupabase(activeAcademicYear, activeSemester, activeTermUpdatedAt);
+
+                // Best-effort legacy persist to Supabase system_settings (if provisioned)
                 try {
                     const headers = {
                         'apikey': SUPABASE_ANON_KEY,
@@ -7649,7 +7810,7 @@ const server = http.createServer(async (req, res) => {
                             value: {
                                 academic_year: activeAcademicYear,
                                 semester: activeSemester,
-                                updated_at: new Date().toISOString()
+                                updated_at: activeTermUpdatedAt
                             }
                         })
                     });
@@ -7660,6 +7821,7 @@ const server = http.createServer(async (req, res) => {
                     success: true,
                     academicYear: activeAcademicYear,
                     semester: activeSemester,
+                    updated_at: activeTermUpdatedAt,
                     displayString: `AY ${activeAcademicYear} • ${activeSemester}`
                 }));
             } catch (e) {

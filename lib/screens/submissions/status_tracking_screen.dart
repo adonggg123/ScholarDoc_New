@@ -39,11 +39,26 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
       vsync: this,
       duration: const Duration(milliseconds: 600),
     )..forward();
+    AcademicTermService.currentTermNotifier.addListener(_onActiveTermChanged);
     _initDataAndStream();
+  }
+
+  void _onActiveTermChanged() {
+    if (!mounted) return;
+    final nextActive = AcademicTermService.currentTerm;
+    final wasFollowingActive =
+        _selectedTerm == null || _selectedTerm == _activeTerm;
+    setState(() {
+      _activeTerm = nextActive;
+      if (wasFollowingActive) {
+        _selectedTerm = nextActive;
+      }
+    });
   }
 
   @override
   void dispose() {
+    AcademicTermService.currentTermNotifier.removeListener(_onActiveTermChanged);
     _streamSubscription?.cancel();
     _animController.dispose();
     super.dispose();
@@ -64,9 +79,14 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
     try {
       await AcademicTermService.initialize();
       if (mounted) {
+        final nextActive = AcademicTermService.currentTerm;
+        final wasFollowingActive =
+            _selectedTerm == null || _selectedTerm == _activeTerm;
         setState(() {
-          _activeTerm = AcademicTermService.currentTerm;
-          _selectedTerm ??= _activeTerm;
+          _activeTerm = nextActive;
+          if (wasFollowingActive) {
+            _selectedTerm = nextActive;
+          }
         });
       }
     } catch (_) {}
@@ -120,10 +140,16 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
       HapticFeedback.lightImpact();
     } catch (_) {}
     try {
-      await AcademicTermService.syncFromSupabase();
+      await AcademicTermService.syncActiveTerm();
       if (mounted) {
+        final nextActive = AcademicTermService.currentTerm;
+        final wasFollowingActive =
+            _selectedTerm == null || _selectedTerm == _activeTerm;
         setState(() {
-          _activeTerm = AcademicTermService.currentTerm;
+          _activeTerm = nextActive;
+          if (wasFollowingActive) {
+            _selectedTerm = nextActive;
+          }
         });
       }
     } catch (_) {}
@@ -485,7 +511,7 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
                         _buildActionButton(
                           context,
                           label: !hasSubmitted
-                              ? 'SUBMIT REQUIREMENTS FOR ${targetTerm.academicYear.toUpperCase()}'
+                              ? 'SUBMIT REQUIREMENTS FOR ${targetTerm.shortString.toUpperCase()}'
                               : 'RESUBMIT / FIX REQUIREMENTS',
                           icon: !hasSubmitted ? LucideIcons.uploadCloud : LucideIcons.refreshCw,
                           color: const Color(0xFFF59E0B),
@@ -588,7 +614,7 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
                       ),
                     ),
                     Text(
-                      '• ${targetTerm.shortString}',
+                      '• ${targetTerm.displayString}',
                       style: const TextStyle(
                         fontSize: 11.5,
                         color: Color(0xFFFBC02D),
@@ -987,7 +1013,7 @@ class _StatusTrackingScreenState extends State<StatusTrackingScreen>
                     ? 'Attention required: ID image unreadable or signature missing.'
                     : (hasSubmitted
                         ? 'Uploaded credentials under examination by scholarship desk.'
-                        : 'ID scans with valid ${targetTerm.academicYear} sticker required.')),
+                        : 'ID scans with valid ${targetTerm.displayString} sticker required.')),
             state: isIdVerified
                 ? 'verified'
                 : (rawIdStatus.toLowerCase() == 'rejected' ? 'missing' : 'pending'),

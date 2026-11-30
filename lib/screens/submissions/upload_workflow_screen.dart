@@ -78,6 +78,7 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
   String? _stickerSemester;
   bool? _stickerValidated;
   bool? _stickerOverriddenForAdmin;
+  AcademicTerm _activeTerm = AcademicTermService.currentTerm;
 
   // Certificate of Registration (COR) State — PDF only, uploaded after the School ID scan
   String? _corUrl;
@@ -101,11 +102,48 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
   @override
   void initState() {
     super.initState();
-    final uid = _authService.currentUser?.id;
-    AcademicTermService.syncActiveTerm(studentUid: uid).then((_) {
-      if (mounted) setState(() {});
+    AcademicTermService.currentTermNotifier.addListener(_onActiveTermChanged);
+    AcademicTermService.startRealtimeSync();
+    AcademicTermService.syncActiveTerm().then((term) {
+      if (mounted) {
+        setState(() {
+          _activeTerm = term;
+        });
+      }
     });
     _loadSA();
+  }
+
+  void _onActiveTermChanged() {
+    if (!mounted) return;
+    final nextTerm = AcademicTermService.currentTerm;
+    setState(() {
+      _activeTerm = nextTerm;
+      if (_submissionPdfUrl != null &&
+          _stickerValidated == true &&
+          !_isStickerMatchingActiveTerm(nextTerm)) {
+        _stickerValidated = false;
+        _pdfFeedback =
+            'Active period updated to ${nextTerm.displayString}. Please re-scan your Back ID sticker.';
+      }
+    });
+  }
+
+  bool _isStickerMatchingActiveTerm(AcademicTerm activeTerm) {
+    if (_stickerAcademicYear == null ||
+        _stickerAcademicYear!.trim().isEmpty ||
+        _stickerSemester == null ||
+        _stickerSemester!.trim().isEmpty) {
+      return false;
+    }
+    return AcademicTermService.isYearMatching(
+          _stickerAcademicYear!,
+          activeTerm.academicYear,
+        ) &&
+        AcademicTermService.isSemesterMatching(
+          _stickerSemester!,
+          activeTerm.semester,
+        );
   }
 
   Future<void> _loadSA() async {
@@ -118,16 +156,6 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
         setState(() {
           _studentFullName = (data['fullName'] ?? data['full_name'] ?? '').toString().trim();
           _studentBirthdate = (data['birthdate'] ?? data['date_of_birth'] ?? '').toString().trim();
-
-          // Sync student's assigned academic term configured by Super Admin/Registrar
-          final profileAy = (data['academicYear'] ?? data['academic_year'] ?? '').toString().trim();
-          final profileSem = (data['semester'] ?? '').toString().trim();
-          if (profileAy.isNotEmpty && profileSem.isNotEmpty) {
-            AcademicTermService.setActiveTerm(
-              academicYear: profileAy,
-              semester: profileSem,
-            );
-          }
 
           final saCandidates = [
             docs['saNumber'],
@@ -170,6 +198,7 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
 
   @override
   void dispose() {
+    AcademicTermService.currentTermNotifier.removeListener(_onActiveTermChanged);
     _saController.dispose();
     super.dispose();
   }
@@ -177,8 +206,9 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
   Future<void> _handleUpload() async {
     try {
       final uid = _authService.currentUser?.id;
-      final activeTerm = await AcademicTermService.syncActiveTerm(studentUid: uid);
+      final activeTerm = await AcademicTermService.syncActiveTerm();
       if (!mounted) return;
+      setState(() => _activeTerm = activeTerm);
 
       final result = await Navigator.push(
         context,
@@ -1950,13 +1980,28 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  'Complete your application',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: Colors.white.withOpacity(0.7),
-                    fontWeight: FontWeight.w500,
-                  ),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 2,
+                  children: [
+                    Text(
+                      'Complete your application',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.white.withOpacity(0.75),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    Text(
+                      '• ${_activeTerm.displayString}',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: Color(0xFFFBC02D),
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -2212,10 +2257,18 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
         );
         return;
       }
-      if (_stickerValidated != true) {
+      final latestTerm = await AcademicTermService.syncActiveTerm();
+      if (!mounted) return;
+      setState(() => _activeTerm = latestTerm);
+      if (_stickerValidated != true || !_isStickerMatchingActiveTerm(latestTerm)) {
+        setState(() {
+          _stickerValidated = false;
+          _pdfFeedback =
+              'Active period requires ${latestTerm.displayString}. Please re-scan your Back ID sticker.';
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('The academic year or semester on your ID sticker does not match the required period (${AcademicTermService.currentTerm.displayString}). Please scan the correct ID.'),
+            content: Text('The academic year or semester on your ID sticker does not match the required period (${latestTerm.displayString}). Please scan the correct ID.'),
             backgroundColor: AppTheme.error,
             behavior: SnackBarBehavior.floating,
           ),
@@ -2278,6 +2331,25 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
         _currentStep += 1;
       });
     } else {
+      final latestTerm = await AcademicTermService.syncActiveTerm();
+      if (!mounted) return;
+      if (_stickerValidated != true || !_isStickerMatchingActiveTerm(latestTerm)) {
+        setState(() {
+          _activeTerm = latestTerm;
+          _stickerValidated = false;
+          _currentStep = 1;
+          _pdfFeedback =
+              'Active period updated to ${latestTerm.displayString}. Please re-scan your Back ID sticker.';
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Active period is now ${latestTerm.displayString}. Please re-scan your Back ID sticker matching this period before submitting.'),
+            backgroundColor: AppTheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
       setState(() => _isUploading = true);
       try {
         final user = _authService.currentUser;
@@ -2581,6 +2653,35 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: AppTheme.primaryColor.withOpacity(0.06),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppTheme.primaryColor.withOpacity(0.18)),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                LucideIcons.calendarCheck,
+                size: 16,
+                color: context.isDark ? const Color(0xFFFBC02D) : AppTheme.primaryColor,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Active Submission Period: ${_activeTerm.displayString}',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: context.isDark ? Colors.white : const Color(0xFF0F3260),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
         const Text(
           'Submission Protocol',
           style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18, color: Color(0xFF0F3260)),
@@ -2591,7 +2692,7 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
           style: TextStyle(color: context.textSec, fontSize: 13, fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 20),
-        _bulletPoint('Camera Capture: Front and Back of Student ID'),
+        _bulletPoint('Camera Capture: Front and Back of Student ID (valid ${_activeTerm.displayString} sticker required)'),
         _bulletPoint('Digital Signature: Draw signature directly in the app'),
         _bulletPoint('Certificate of Registration (COR) for the current semester (PDF file only)'),
         _bulletPoint('ATM Card Proof (Scan or photo of your Landbank ATM Card)'),
@@ -2775,7 +2876,7 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
             LucideIcons.camera,
             onTap: () => _handleUpload(),
             feedback: _pdfFeedback,
-            subtitle: 'Use camera to scan ID and sign',
+            subtitle: 'Scan Front & Back ID (${_activeTerm.displayString} sticker required) and sign',
             fileName: _pdfFileName,
           ),
           if (_pdfFileName != null)
@@ -2808,10 +2909,10 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
                   Expanded(
                     child: Text(
                       (_frontNameMatches == true && _stickerValidated == true && _backBirthdateMatches == true)
-                          ? 'ID Verified: Name & Sticker Validated'
+                          ? 'ID Verified: Name & ${_activeTerm.shortString} Sticker Validated'
                           : (_frontNameMatches == false
                               ? 'Name Mismatch: Registered name does not match ID'
-                              : 'Sticker or Birthdate Mismatch: Please re-scan ID'),
+                              : 'Sticker or Birthdate Mismatch: Back ID sticker must match ${_activeTerm.displayString}'),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,
@@ -2834,7 +2935,7 @@ class _UploadWorkflowScreenState extends State<UploadWorkflowScreen> {
               onTap: () => _handleCorUpload(),
               feedback: _corFeedback,
               subtitle: _idScanCompleted
-                  ? 'Upload your COR for ${AcademicTermService.currentTerm.displayString} (PDF only, max 10 MB)'
+                  ? 'Upload your COR for ${_activeTerm.displayString} (PDF only, max 10 MB)'
                   : 'Complete the School ID scan first to unlock this step',
               fileName: _corFileName,
             ),

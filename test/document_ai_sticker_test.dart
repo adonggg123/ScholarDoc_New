@@ -582,5 +582,70 @@ void main() {
       expect(mismatchResult.isValid, isFalse);
       expect(mismatchResult.birthdateMatches, isFalse);
     });
+
+    test('currentTermNotifier notifies listeners and revalidateWithTerms reacts to live admin updates', () async {
+      final observedTerms = <AcademicTerm>[];
+      void listener() {
+        observedTerms.add(AcademicTermService.currentTermNotifier.value);
+      }
+
+      AcademicTermService.currentTermNotifier.addListener(listener);
+      try {
+        await AcademicTermService.setActiveTerm(
+          academicYear: '2025-2026',
+          semester: '2nd Semester',
+        );
+        expect(AcademicTermService.currentTerm.academicYear, '2025-2026');
+        expect(AcademicTermService.currentTerm.semester, '2nd Semester');
+        expect(AcademicTermService.currentTermNotifier.value, AcademicTermService.currentTerm);
+
+        const stickerText = '''
+          USTP OROQUIETA
+          2nd Semester A.Y. 2025 - 2026
+          VALIDATED
+          Campus Registrar
+        ''';
+        final initialScan = DocumentAIScannerService.parseStickerText(
+          rawText: stickerText,
+          engineUsed: 'Document AI OCR',
+          targetTerm: AcademicTermService.currentTerm,
+        );
+        expect(initialScan.isValid, isTrue);
+
+        // Admin updates active term to 2026-2027 1st Semester
+        await AcademicTermService.setActiveTerm(
+          academicYear: '2026-2027',
+          semester: '1st Semester',
+        );
+        expect(
+          observedTerms.any(
+            (t) => t.academicYear == '2026-2027' && t.semester == '1st Semester',
+          ),
+          isTrue,
+        );
+
+        // Re-validating previously scanned sticker against the updated admin term must reject it
+        final revalidated = DocumentAIScannerService.revalidateWithTerms(
+          initialScan,
+          targetTerm: AcademicTermService.currentTerm,
+        );
+        expect(revalidated.isValid, isFalse);
+        expect(revalidated.termValidation.currentTerm.academicYear, '2026-2027');
+        expect(revalidated.termValidation.currentTerm.semester, '1st Semester');
+
+        // Reverting back to 2025-2026 2nd Semester re-validates it as valid
+        await AcademicTermService.setActiveTerm(
+          academicYear: '2025-2026',
+          semester: '2nd Semester',
+        );
+        final revalidatedAgain = DocumentAIScannerService.revalidateWithTerms(
+          revalidated,
+          targetTerm: AcademicTermService.currentTerm,
+        );
+        expect(revalidatedAgain.isValid, isTrue);
+      } finally {
+        AcademicTermService.currentTermNotifier.removeListener(listener);
+      }
+    });
   });
 }

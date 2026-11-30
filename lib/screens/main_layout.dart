@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../theme/app_theme.dart';
 import '../theme/theme_provider.dart';
+import '../services/academic_term_service.dart';
 import 'dashboard/home_screen.dart';
 import 'submissions/status_tracking_screen.dart';
 import 'submissions/upload_workflow_screen.dart';
@@ -81,6 +82,9 @@ class _MainLayoutState extends State<MainLayout> with TickerProviderStateMixin {
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
                   setState(() => _currentIndex = i);
+                  if (i == 1 || i == 2) {
+                    AcademicTermService.syncActiveTerm();
+                  }
                 },
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 220),

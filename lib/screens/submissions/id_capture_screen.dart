@@ -95,7 +95,24 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
     _signatureController.onDrawStart = () {
       setState(() {});
     };
+    AcademicTermService.currentTermNotifier.addListener(_onActiveTermChanged);
+    AcademicTermService.startRealtimeSync();
     _initExpectedStudentData();
+  }
+
+  void _onActiveTermChanged() {
+    if (!mounted || widget.requiredAcademicYear != null) return;
+    final nextTerm = AcademicTermService.currentTerm;
+    if (_requiredTerm == nextTerm) return;
+    setState(() {
+      _requiredTerm = nextTerm;
+      if (_stickerResult != null) {
+        _stickerResult = DocumentAIScannerService.revalidateWithTerms(
+          _stickerResult!,
+          targetTerm: nextTerm,
+        );
+      }
+    });
   }
 
   Future<void> _initExpectedStudentData() async {
@@ -103,12 +120,18 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
     _expectedBirthdate = (widget.expectedBirthdate ?? '').trim();
     try {
       final uid = _authService.currentUser?.id;
-      // Auto-detect and sync required Academic Year & Semester configured in system
+      // Auto-sync required Academic Year & Semester configured by Super Admin / Registrar
       if (widget.requiredAcademicYear == null) {
-        final syncedTerm = await AcademicTermService.syncActiveTerm(studentUid: uid);
+        final syncedTerm = await AcademicTermService.syncActiveTerm();
         if (mounted) {
           setState(() {
             _requiredTerm = syncedTerm;
+            if (_stickerResult != null) {
+              _stickerResult = DocumentAIScannerService.revalidateWithTerms(
+                _stickerResult!,
+                targetTerm: syncedTerm,
+              );
+            }
           });
         }
       }
@@ -116,15 +139,6 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
       if (uid != null) {
         final profile = await _authService.getStudentProfile(uid);
         if (profile != null) {
-          final profileAy = (profile['academicYear'] ?? profile['academic_year'] ?? '').toString().trim();
-          final profileSem = (profile['semester'] ?? '').toString().trim();
-          if (profileAy.isNotEmpty && profileSem.isNotEmpty && widget.requiredAcademicYear == null) {
-            _requiredTerm = AcademicTerm(
-              academicYear: AcademicTermService.normalizeYear(profileAy),
-              semester: AcademicTermService.normalizeSemester(profileSem),
-            );
-          }
-
           if (_expectedName.isEmpty) {
             _expectedName = (profile['fullName'] ?? profile['full_name'] ?? '').toString().trim();
           }
@@ -141,6 +155,7 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
 
   @override
   void dispose() {
+    AcademicTermService.currentTermNotifier.removeListener(_onActiveTermChanged);
     _signatureController.dispose();
     super.dispose();
   }
@@ -775,6 +790,14 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
     });
 
     try {
+      // Ensure validation always uses the latest Semester & Academic Year configured by admins
+      if (widget.requiredAcademicYear == null) {
+        final latestTerm = await AcademicTermService.syncActiveTerm();
+        if (mounted && _requiredTerm != latestTerm) {
+          setState(() => _requiredTerm = latestTerm);
+        }
+      }
+
       // 1. Scan the captured image directly using required academic period
       var result = await DocumentAIScannerService.scanIdBackSticker(
         bytes,
@@ -1467,7 +1490,7 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
       case 1:
         return _buildCaptureStepWidget(
           title: 'Step 2: Back of ID Card',
-          instruction: 'Turn your ID card over and align the back side inside the frame guide below. The text, barcode, and details must be sharp, in-focus, and readable.',
+          instruction: 'Turn your ID card over and align the back side inside the frame guide below. Make sure your ${_requiredTerm.displayString} validation sticker, text, and details are sharp, in-focus, and readable.',
           image: _backImage,
           quality: _backQuality,
           isAnalyzing: _isAnalyzingBack,
@@ -1563,6 +1586,37 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
             instruction,
             style: TextStyle(fontSize: 13, color: context.textSec, height: 1.4),
           ),
+          if (!isFront) ...[
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppTheme.primaryColor.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppTheme.primaryColor.withOpacity(0.22)),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    LucideIcons.calendarCheck,
+                    size: 15,
+                    color: context.isDark ? const Color(0xFFFBC02D) : AppTheme.primaryColor,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Required Back ID Sticker: ${_requiredTerm.displayString}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: context.isDark ? Colors.white : const Color(0xFF0F3260),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           
           // KYC Alignment Frame Card
@@ -2290,6 +2344,11 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
               spacing: 8,
               runSpacing: 6,
               children: [
+                _buildStickerInfoPill(
+                  'Required',
+                  _requiredTerm.shortString,
+                  context.isDark ? const Color(0xFF60A5FA) : AppTheme.primaryColor,
+                ),
                 if (res.stickerFound) ...[
                   _buildStickerInfoPill('Detected AY', res.academicYear ?? 'Unknown', res.termValidation.yearMatches ? const Color(0xFF10B981) : AppTheme.error),
                   _buildStickerInfoPill('Semester', res.semester ?? 'Unknown', res.termValidation.semesterMatches ? const Color(0xFF10B981) : AppTheme.error),
@@ -3070,6 +3129,21 @@ class _IDCaptureScreenState extends State<IDCaptureScreen> {
                           ),
                         );
                         return;
+                      }
+                      if (widget.requiredAcademicYear == null) {
+                        final latestTerm = await AcademicTermService.syncActiveTerm();
+                        if (!mounted) return;
+                        if (_requiredTerm != latestTerm) {
+                          setState(() {
+                            _requiredTerm = latestTerm;
+                            if (_stickerResult != null) {
+                              _stickerResult = DocumentAIScannerService.revalidateWithTerms(
+                                _stickerResult!,
+                                targetTerm: latestTerm,
+                              );
+                            }
+                          });
+                        }
                       }
                       if (_stickerResult == null || !_stickerResult!.isValid || _stickerResult!.birthdateMatches == false) {
                         ScaffoldMessenger.of(context).showSnackBar(

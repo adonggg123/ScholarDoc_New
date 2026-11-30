@@ -5201,7 +5201,7 @@ function setupRegistrarTermListeners() {
             if (iconRefresh) iconRefresh.style.animation = 'spin 0.8s linear infinite';
             try {
                 if (selectedAcademicYear && selectedAcademicYear !== 'All' && selectedSemester && selectedSemester !== 'All') {
-                    AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester);
+                    AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester, { forceBroadcast: true });
                 }
                 await loadInitialData();
                 showToast(`Synchronized database for ${selectedAcademicYear} (${selectedSemester})`, 'check-circle');
@@ -5408,6 +5408,9 @@ function setupRegistrarTermListeners() {
     });
 
     AcademicYearService.onDefaultTermUpdated(async (newTerm) => {
+        if (newTerm?.academicYear === selectedAcademicYear && newTerm?.semester === selectedSemester) {
+            return;
+        }
         if (newTerm?.academicYear) selectedAcademicYear = newTerm.academicYear;
         if (newTerm?.semester) selectedSemester = newTerm.semester;
         await populateRegistrarTerms();
@@ -5418,6 +5421,14 @@ function setupRegistrarTermListeners() {
 
 // Initial Setup & Load
 setupRegistrarTermListeners();
-populateRegistrarTerms().then(() => {
+AcademicYearService.fetchSystemDefaultTerm().then((syncedTerm) => {
+    if (syncedTerm?.academicYear && syncedTerm.academicYear !== 'All') {
+        selectedAcademicYear = syncedTerm.academicYear;
+    }
+    if (syncedTerm?.semester && syncedTerm.semester !== 'All') {
+        selectedSemester = syncedTerm.semester;
+    }
+    return populateRegistrarTerms();
+}).then(() => {
     loadInitialData();
 });

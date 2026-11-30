@@ -6679,11 +6679,7 @@ export function initMasterlistImport() {
                     if (importSummaryCard) importSummaryCard.classList.add('hidden');
                 }
                 if (selectedAcademicYear && selectedAcademicYear !== 'All' && selectedSemester && selectedSemester !== 'All') {
-                    fetch('/api/academic-term/update', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ academicYear: selectedAcademicYear, semester: selectedSemester })
-                    }).catch(() => { });
+                    AcademicYearService.setDefaultTerm(selectedAcademicYear, selectedSemester, { forceBroadcast: true });
                 }
                 await fetchExistingMasterlist();
                 await loadTermData(selectedAcademicYear, selectedSemester);
@@ -8124,8 +8120,16 @@ export function initMasterlistImport() {
         );
     });
 
-    // Initialize academic years dropdown, then load masterlist and active term data
-    populateDistinctAcademicYears().then(async () => {
+    // Sync authoritative active academic term from backend/Supabase, then populate dropdowns and load data
+    AcademicYearService.fetchSystemDefaultTerm().then((syncedTerm) => {
+        if (syncedTerm?.academicYear && syncedTerm.academicYear !== 'All') {
+            selectedAcademicYear = syncedTerm.academicYear;
+        }
+        if (syncedTerm?.semester && syncedTerm.semester !== 'All') {
+            selectedSemester = syncedTerm.semester;
+        }
+        return populateDistinctAcademicYears();
+    }).then(async () => {
         await fetchExistingMasterlist();
         await loadTermData(selectedAcademicYear, selectedSemester);
         if (pendingAnnexTabFocus) {

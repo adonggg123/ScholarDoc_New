@@ -1,4 +1,5 @@
 // js/views/id_validation.js
+import { AcademicYearService } from '../services/academic_year_service.js';
 const supabase = window.supabaseClient;
 
 let idStudents = [];
@@ -1152,21 +1153,22 @@ window.triggerDocumentAiScan = async function (imageUrl, studentIndex) {
             const base64data = reader.result.split(',')[1];
             try {
                 const expectedBdate = s.birthdate || s.dateOfBirth || (s.documents && s.documents.birthdate) || '';
+                const activeTerm = await AcademicYearService.fetchSystemDefaultTerm().catch(() => AcademicYearService.getDefaultTerm());
                 const apiRes = await fetch('/api/document-ai/scan-back-id', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         image: base64data,
                         expectedBirthdate: expectedBdate,
-                        academicYear: s.academicYear || (s.documents && s.documents.academicYear) || undefined,
-                        semester: s.semester || (s.documents && s.documents.semester) || undefined
+                        academicYear: activeTerm?.academicYear || undefined,
+                        semester: activeTerm?.semester || undefined
                     })
                 });
 
                 const data = await apiRes.json();
                 if (data && data.success) {
-                    s.academicYear = data.academicYear || s.academicYear || '2026-2027';
-                    s.semester = data.semester || s.semester || '1st Semester';
+                    s.academicYear = data.academicYear || s.academicYear || activeTerm?.academicYear || '2026-2027';
+                    s.semester = data.semester || s.semester || activeTerm?.semester || '1st Semester';
                     s.stickerValidated = data.isValid;
                     s.stickerFlagged = !data.isValid;
                     s.backBirthdate = data.birthdate;

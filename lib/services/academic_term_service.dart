@@ -1,5 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -82,10 +83,35 @@ class TermValidationResult {
   });
 }
 
+class _AcademicTermLifecycleObserver with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      AcademicTermService.syncActiveTerm();
+    }
+  }
+}
+
+class _RemoteTermCandidate {
+  final String academicYear;
+  final String semester;
+  final DateTime? updatedAt;
+  final String source;
+
+  const _RemoteTermCandidate({
+    required this.academicYear,
+    required this.semester,
+    this.updatedAt,
+    required this.source,
+  });
+}
+
 /// Central service for retrieving, updating, and verifying academic years & semesters.
 class AcademicTermService {
   static const String _prefKeyAy = 'active_academic_year';
   static const String _prefKeySem = 'active_semester';
+  static const String _prefKeyUpdatedAt = 'active_term_updated_at';
+  static const String _remoteSettingsStudentId = 'admin_active_academic_term';
 
   /// Default active academic period (e.g., current period for upcoming/active cycle)
   static const String defaultAcademicYear = '2024-2025';
@@ -96,45 +122,189 @@ class AcademicTermService {
     semester: defaultSemester,
   );
 
+  /// Live notifier that emits whenever the admin-configured Semester or Academic Year updates.
+  static final ValueNotifier<AcademicTerm> currentTermNotifier =
+      ValueNotifier<AcademicTerm>(_currentTerm);
+
+  static DateTime? _lastUpdatedAt;
+  static StreamSubscription<List<Map<String, dynamic>>>? _realtimeSubscription;
+  static Timer? _periodicSyncTimer;
+  static _AcademicTermLifecycleObserver? _lifecycleObserver;
+  static bool _realtimeStarted = false;
+
   /// Returns the current in-memory active academic term.
   static AcademicTerm get currentTerm => _currentTerm;
 
-  /// Initializes the service by loading from local storage and syncing with system settings.
+  /// Initializes the service by loading from local storage, syncing with admin settings,
+  /// and subscribing to live updates from Super Admin and Registrar dashboards.
   static Future<AcademicTerm> initialize({String? studentUid}) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedAy = prefs.getString(_prefKeyAy);
       final savedSem = prefs.getString(_prefKeySem);
+      final savedUpdatedAt = prefs.getString(_prefKeyUpdatedAt);
 
       if (savedAy != null && savedSem != null) {
-        _currentTerm = AcademicTerm(
+        final restored = AcademicTerm(
           academicYear: normalizeYear(savedAy),
           semester: normalizeSemester(savedSem),
         );
+        _currentTerm = restored;
+        currentTermNotifier.value = restored;
+      }
+      if (savedUpdatedAt != null && savedUpdatedAt.isNotEmpty) {
+        _lastUpdatedAt = DateTime.tryParse(savedUpdatedAt);
       }
 
-      // Automatically sync active academic period across system sources
+      // Automatically sync active academic period configured by Super Admin / Registrar
       await syncActiveTerm(studentUid: studentUid);
+
+      // Subscribe to real-time updates so the mobile app follows admin changes automatically
+      startRealtimeSync();
     } catch (e) {
       debugPrint('AcademicTermService.initialize error: $e');
     }
     return _currentTerm;
   }
 
-  /// Sets the active term and persists locally.
+  /// Starts real-time Supabase subscription, lifecycle-resume sync, and periodic fallback sync
+  /// so the mobile app automatically reflects Semester & Academic Year updates from admins.
+  static void startRealtimeSync() {
+    if (_realtimeStarted) return;
+    _realtimeStarted = true;
+
+    try {
+      _realtimeSubscription?.cancel();
+      _realtimeSubscription = Supabase.instance.client
+          .from('notifications')
+          .stream(primaryKey: ['id'])
+          .eq('studentId', _remoteSettingsStudentId)
+          .order('timestamp', ascending: false)
+          .limit(1)
+          .listen(
+            (rows) {
+              if (rows.isEmpty) return;
+              _applyRemoteNotificationRow(rows.first);
+            },
+            onError: (e) {
+              debugPrint('AcademicTermService realtime stream note: $e');
+            },
+          );
+    } catch (e) {
+      debugPrint('AcademicTermService realtime init note: $e');
+    }
+
+    try {
+      _lifecycleObserver ??= _AcademicTermLifecycleObserver();
+      WidgetsBinding.instance.addObserver(_lifecycleObserver!);
+    } catch (_) {}
+
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      syncActiveTerm();
+    });
+  }
+
+  /// Stops real-time listeners and periodic sync (useful in tests or teardown).
+  static void stopRealtimeSync() {
+    _realtimeSubscription?.cancel();
+    _realtimeSubscription = null;
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = null;
+    if (_lifecycleObserver != null) {
+      try {
+        WidgetsBinding.instance.removeObserver(_lifecycleObserver!);
+      } catch (_) {}
+    }
+    _realtimeStarted = false;
+  }
+
+  static void _applyRemoteNotificationRow(Map<String, dynamic> row) {
+    final candidate = _parseNotificationRow(row);
+    if (candidate == null) return;
+    if (_lastUpdatedAt != null &&
+        candidate.updatedAt != null &&
+        candidate.updatedAt!.isBefore(_lastUpdatedAt!)) {
+      return;
+    }
+    setActiveTerm(
+      academicYear: candidate.academicYear,
+      semester: candidate.semester,
+      updatedAt: candidate.updatedAt,
+    );
+  }
+
+  static _RemoteTermCandidate? _parseNotificationRow(Map<String, dynamic> row) {
+    try {
+      final rawMsg = row['message'];
+      Map<String, dynamic>? parsed;
+      if (rawMsg is Map) {
+        parsed = Map<String, dynamic>.from(rawMsg);
+      } else if (rawMsg is String && rawMsg.trim().isNotEmpty) {
+        final decoded = jsonDecode(rawMsg);
+        if (decoded is Map) {
+          parsed = Map<String, dynamic>.from(decoded);
+        }
+      }
+      if (parsed == null) return null;
+
+      final ay = (parsed['academicYear'] ?? parsed['academic_year'] ?? '')
+          .toString()
+          .trim();
+      final sem = (parsed['semester'] ?? '').toString().trim();
+      if (ay.isEmpty ||
+          sem.isEmpty ||
+          ay.toLowerCase() == 'all' ||
+          sem.toLowerCase() == 'all') {
+        return null;
+      }
+
+      final rawTs = (parsed['updated_at'] ?? row['timestamp'] ?? '')
+          .toString()
+          .trim();
+      return _RemoteTermCandidate(
+        academicYear: ay,
+        semester: sem,
+        updatedAt: rawTs.isNotEmpty ? DateTime.tryParse(rawTs) : null,
+        source: 'supabase_admin_term',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Sets the active term, notifies all listening UI screens, and persists locally.
   static Future<void> setActiveTerm({
     required String academicYear,
     required String semester,
+    DateTime? updatedAt,
   }) async {
-    _currentTerm = AcademicTerm(
-      academicYear: normalizeYear(academicYear),
-      semester: normalizeSemester(semester),
+    final normAy = normalizeYear(academicYear);
+    final normSem = normalizeSemester(semester);
+    if (normAy.isEmpty || normSem.isEmpty) return;
+
+    final nextTerm = AcademicTerm(
+      academicYear: normAy,
+      semester: normSem,
     );
+    _currentTerm = nextTerm;
+    if (updatedAt != null) {
+      _lastUpdatedAt = updatedAt;
+    }
+    if (currentTermNotifier.value != nextTerm) {
+      currentTermNotifier.value = nextTerm;
+    }
 
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefKeyAy, _currentTerm.academicYear);
       await prefs.setString(_prefKeySem, _currentTerm.semester);
+      if (_lastUpdatedAt != null) {
+        await prefs.setString(
+          _prefKeyUpdatedAt,
+          _lastUpdatedAt!.toUtc().toIso8601String(),
+        );
+      }
     } catch (e) {
       debugPrint('AcademicTermService: Failed to cache active term: $e');
     }
@@ -143,34 +313,108 @@ class AcademicTermService {
   /// Alias for backward compatibility.
   static Future<AcademicTerm?> syncFromSupabase() => syncActiveTerm();
 
-  /// Automatically detects and synchronizes the active academic period across:
-  /// 1. Backend REST API (/api/academic-term/current)
-  /// 2. Supabase system_settings (key: academic_term or current_academic_year & current_semester)
-  /// 3. Student grantee record (if studentUid is provided)
-  /// 4. Supabase annex_form_2 latest active term
-  /// 5. Supabase student_grantees latest configured record
-  /// 6. Cached SharedPreferences
-  /// 7. Default fallback
-  static Future<AcademicTerm> syncActiveTerm({String? studentUid}) async {
-    // 1. Try Backend REST API
+  static Future<_RemoteTermCandidate?> _fetchFromSupabaseAdminTerm() async {
     try {
-      final url = Uri.parse('${ApiConfig.baseUrl}/api/academic-term/current');
-      final res = await http.get(url).timeout(const Duration(seconds: 4));
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        final ay = data['academicYear']?.toString();
-        final sem = data['semester']?.toString();
-        if (ay != null && ay.trim().isNotEmpty && sem != null && sem.trim().isNotEmpty) {
-          await setActiveTerm(academicYear: ay, semester: sem);
-          debugPrint('AcademicTermService: Synced active term from backend API: AY $ay • $sem');
-          return _currentTerm;
-        }
+      final client = Supabase.instance.client;
+      final res = await client
+          .from('notifications')
+          .select('id, message, timestamp')
+          .eq('studentId', _remoteSettingsStudentId)
+          .order('timestamp', ascending: false)
+          .limit(1)
+          .timeout(const Duration(seconds: 4));
+      if (res.isNotEmpty) {
+        return _parseNotificationRow(Map<String, dynamic>.from(res.first));
+      }
+    } catch (e) {
+      debugPrint('AcademicTermService supabase admin term note: $e');
+    }
+    return null;
+  }
+
+  static Future<_RemoteTermCandidate?> _fetchFromBackendApi() async {
+    try {
+      final candidates = await ApiConfig.resolveFastCandidates();
+      for (final base in candidates) {
+        try {
+          final uri = Uri.parse('$base/api/academic-term/current');
+          final res = await http
+              .get(uri, headers: const {'Cache-Control': 'no-cache'})
+              .timeout(const Duration(seconds: 3));
+          if (res.statusCode == 200) {
+            final data = jsonDecode(res.body);
+            if (data is Map) {
+              final ay = data['academicYear']?.toString().trim() ?? '';
+              final sem = data['semester']?.toString().trim() ?? '';
+              final rawTs = data['updated_at']?.toString().trim() ?? '';
+              if (ay.isNotEmpty &&
+                  sem.isNotEmpty &&
+                  ay.toLowerCase() != 'all' &&
+                  sem.toLowerCase() != 'all') {
+                if (base.isNotEmpty) ApiConfig.setWorkingBaseUrl(base);
+                return _RemoteTermCandidate(
+                  academicYear: ay,
+                  semester: sem,
+                  updatedAt: rawTs.isNotEmpty ? DateTime.tryParse(rawTs) : null,
+                  source: 'backend_api',
+                );
+              }
+            }
+          }
+        } catch (_) {}
       }
     } catch (e) {
       debugPrint('AcademicTermService backend sync note: $e');
     }
+    return null;
+  }
 
-    // 2. Try Supabase system_settings table
+  /// Automatically synchronizes the active academic period configured in Super Admin & Registrar:
+  /// 1. Authoritative admin settings (Supabase shared active term & Backend REST API, newest wins)
+  /// 2. Supabase system_settings (fallback if provisioned)
+  /// 3. Supabase annex_form_2 latest configured record (bootstrap fallback only)
+  /// 4. Supabase student_grantees latest configured record (bootstrap fallback only)
+  /// 5. Cached SharedPreferences
+  /// 6. Default fallback
+  static Future<AcademicTerm> syncActiveTerm({String? studentUid}) async {
+    // 1. Fetch from BOTH authoritative admin sources in parallel and pick the newest update
+    try {
+      final results = await Future.wait<_RemoteTermCandidate?>([
+        _fetchFromSupabaseAdminTerm(),
+        _fetchFromBackendApi(),
+      ]);
+      final sbCandidate = results[0];
+      final apiCandidate = results[1];
+
+      _RemoteTermCandidate? best;
+      if (sbCandidate != null && apiCandidate != null) {
+        final sbMs = sbCandidate.updatedAt?.millisecondsSinceEpoch ?? 0;
+        final apiMs = apiCandidate.updatedAt?.millisecondsSinceEpoch ?? 0;
+        best = apiMs > sbMs ? apiCandidate : sbCandidate;
+      } else {
+        best = sbCandidate ?? apiCandidate;
+      }
+
+      if (best != null) {
+        if (_lastUpdatedAt == null ||
+            best.updatedAt == null ||
+            !best.updatedAt!.isBefore(_lastUpdatedAt!)) {
+          await setActiveTerm(
+            academicYear: best.academicYear,
+            semester: best.semester,
+            updatedAt: best.updatedAt,
+          );
+          debugPrint(
+            'AcademicTermService: Synced active term from ${best.source}: AY ${_currentTerm.academicYear} • ${_currentTerm.semester}',
+          );
+        }
+        return _currentTerm;
+      }
+    } catch (e) {
+      debugPrint('AcademicTermService authoritative sync note: $e');
+    }
+
+    // 2. Try Supabase system_settings table (legacy/optional fallback)
     try {
       final client = Supabase.instance.client;
       final res = await client
@@ -180,20 +424,20 @@ class AcademicTermService {
       if (res.isNotEmpty) {
         String? ay;
         String? sem;
+        String? objAy;
+        String? objSem;
         for (final row in res) {
           final k = row['key']?.toString();
           final v = row['value'];
           if (k == 'academic_term' && v is Map) {
-            ay = v['academic_year']?.toString() ?? v['academicYear']?.toString();
-            sem = v['semester']?.toString();
-            break;
+            objAy = v['academic_year']?.toString() ?? v['academicYear']?.toString();
+            objSem = v['semester']?.toString();
           } else if (k == 'academic_term' && v is String) {
             try {
               final parsed = jsonDecode(v);
               if (parsed is Map) {
-                ay = parsed['academic_year']?.toString() ?? parsed['academicYear']?.toString();
-                sem = parsed['semester']?.toString();
-                break;
+                objAy = parsed['academic_year']?.toString() ?? parsed['academicYear']?.toString();
+                objSem = parsed['semester']?.toString();
               }
             } catch (_) {}
           } else if (k == 'current_academic_year') {
@@ -202,45 +446,20 @@ class AcademicTermService {
             sem = v?.toString();
           }
         }
-        if (ay != null && ay.trim().isNotEmpty && sem != null && sem.trim().isNotEmpty) {
-          await setActiveTerm(academicYear: ay, semester: sem);
-          debugPrint('AcademicTermService: Synced active term from system_settings: AY $ay • $sem');
+        final resolvedAy = (objAy != null && objAy.trim().isNotEmpty) ? objAy : ay;
+        final resolvedSem = (objSem != null && objSem.trim().isNotEmpty) ? objSem : sem;
+        if (resolvedAy != null &&
+            resolvedAy.trim().isNotEmpty &&
+            resolvedSem != null &&
+            resolvedSem.trim().isNotEmpty) {
+          await setActiveTerm(academicYear: resolvedAy, semester: resolvedSem);
+          debugPrint('AcademicTermService: Synced active term from system_settings: AY $resolvedAy • $resolvedSem');
           return _currentTerm;
         }
       }
     } catch (_) {}
 
-    // 3. Try student_grantees (if studentUid is provided)
-    if (studentUid != null && studentUid.isNotEmpty) {
-      try {
-        final client = Supabase.instance.client;
-        var res = await client
-            .from('student_grantees')
-            .select('academic_year, academicYear, semester')
-            .eq('uid', studentUid)
-            .limit(1);
-        if (res.isEmpty) {
-          res = await client
-              .from('student_grantees')
-              .select('academic_year, academicYear, semester')
-              .eq('student_no', studentUid)
-              .limit(1);
-        }
-        if (res.isNotEmpty) {
-          final ay = res.first['academic_year']?.toString() ?? res.first['academicYear']?.toString();
-          final sem = res.first['semester']?.toString();
-          if (ay != null && ay.trim().isNotEmpty && sem != null && sem.trim().isNotEmpty) {
-            await setActiveTerm(academicYear: ay, semester: sem);
-            debugPrint('AcademicTermService: Synced active term from student profile: AY $ay • $sem');
-            return _currentTerm;
-          }
-        }
-      } catch (e) {
-        debugPrint('AcademicTermService: student profile query note: $e');
-      }
-    }
-
-    // 4. Try annex_form_2 latest record configured by Super Admin/Registrar
+    // 3. Try annex_form_2 latest record configured by Super Admin/Registrar
     try {
       final client = Supabase.instance.client;
       final res = await client
@@ -259,7 +478,7 @@ class AcademicTermService {
       }
     } catch (_) {}
 
-    // 5. Try student_grantees latest overall record
+    // 4. Try student_grantees latest overall record
     try {
       final client = Supabase.instance.client;
       final res = await client
@@ -278,16 +497,20 @@ class AcademicTermService {
       }
     } catch (_) {}
 
-    // 6. SharedPreferences cached value
+    // 5. SharedPreferences cached value
     try {
       final prefs = await SharedPreferences.getInstance();
       final savedAy = prefs.getString(_prefKeyAy);
       final savedSem = prefs.getString(_prefKeySem);
       if (savedAy != null && savedSem != null) {
-        _currentTerm = AcademicTerm(
+        final cached = AcademicTerm(
           academicYear: normalizeYear(savedAy),
           semester: normalizeSemester(savedSem),
         );
+        _currentTerm = cached;
+        if (currentTermNotifier.value != cached) {
+          currentTermNotifier.value = cached;
+        }
         return _currentTerm;
       }
     } catch (_) {}
