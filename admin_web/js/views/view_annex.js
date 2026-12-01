@@ -970,9 +970,13 @@ function renderForm3Table(rows) {
         const givenName = row.given_name || '';
         const mi = row.middle_initial || '';
         const sex = (row.sex_at_birth || 'M').toUpperCase().startsWith('F') ? 'F' : 'M';
-        const bdate = row.birthdate || 'N/A';
-        const degree = row.degree_program || 'BSIT';
-        const yr = row.year_level || '1';
+        const cleanF3Val = (v) => {
+            const s = String(v ?? '').trim();
+            return (!s || s.toUpperCase() === 'N/A' || s === '--') ? '' : s;
+        };
+        const bdate = cleanF3Val(row.birthdate) || 'N/A';
+        const degree = cleanF3Val(row.degree_program) || 'N/A';
+        const yr = cleanF3Val(row.year_level) || 'N/A';
         const status = row.status || 'Not enrolled';
         const remarks = row.remarks || `Categorized: ${status}`;
 
@@ -1097,8 +1101,8 @@ async function exportForm3Excel() {
             middleName: row.middle_initial || '',
             gender: row.sex_at_birth || 'M',
             birthdate: row.birthdate || '',
-            course: row.degree_program || 'BSIT',
-            year: row.year_level || '1',
+            course: row.degree_program || '',
+            year: row.year_level || '',
             status: row.status || 'Not enrolled',
             remarks: row.remarks || `Categorized: ${row.status || 'Not enrolled'}`
         }));

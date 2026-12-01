@@ -5348,8 +5348,10 @@ function resolveSuperAdminReviewItem(reviewIndex, targetForm, specialReason = 'N
             item.matchedStudent = {
                 fullName: item.grantee?.name || '',
                 studentId: item.grantee?.student_id || '',
-                course: item.grantee?.course || 'BSIT',
-                year: item.grantee?.year || '1',
+                birthdate: '',
+                course: item.grantee?.course || '',
+                program_name: item.grantee?.course || '',
+                year: item.grantee?.year || '',
                 status: specialReason
             };
         } else {
@@ -5522,10 +5524,15 @@ function renderAnnexForm3Table(items) {
             name = { lastName: l || 'N/A', firstName: f || 'N/A', mi: m ? m.charAt(0).toUpperCase() : '' };
         }
         const sa = AnnexSyncService.extractAuthenticSaNumber(student, grantee);
-        const bdate = student.birthdate || student.birthday || '01/01/2000';
-        const year = String(student.year || student.scholarYearLevel || student.year_level || grantee.year || grantee.year_level || '1').replace(/[^0-9]/g, '') || '1';
+        const cleanF3Field = (v) => {
+            const s = String(v ?? '').trim();
+            return (!s || s.toUpperCase() === 'N/A' || s === '--') ? '' : s;
+        };
+        const bdate = cleanF3Field(student.birthdate || student.dateOfBirth || student.birthday || grantee.birthdate || grantee.birthday) || 'N/A';
+        const rawYear = cleanF3Field(student.year || student.scholarYearLevel || student.year_level || student.yearLevel || grantee.year || grantee.year_level);
+        const year = rawYear ? (rawYear.replace(/[^0-9]/g, '') || rawYear) : 'N/A';
         const studentId = student.studentId || student.student_no || student.studentNo || grantee.student_id || grantee.studentNo || 'N/A';
-        const degree = student.program_name || student.programName || student.course || grantee.course || grantee.program_name || 'BSIT';
+        const degree = cleanF3Field(student.program_name || student.programName || student.course || student.degree_program || grantee.course || grantee.program_name || grantee.program) || 'N/A';
         const reason = item.specialStatusReason || 'Not enrolled';
         const remarks = item.remarks || (reason === 'On Leave of Absence (LOA)' ? 'On approved Leave of Absence' : `Categorized: ${reason}`);
 
@@ -7558,9 +7565,9 @@ export function initMasterlistImport() {
                 middleName: grantee.middle_name || grantee.middleName || matched.middleName || matched.middle_name || '',
                 batch: grantee.batch || matched.batch || '1',
                 gender: matched.gender || grantee.gender || 'M',
-                birthdate: matched.birthdate || matched.birthday || grantee.birthdate || grantee.birthday || '',
-                course: matched.course || grantee.course || grantee.program || '',
-                year: matched.year || grantee.year || '1',
+                birthdate: matched.birthdate || matched.dateOfBirth || matched.birthday || grantee.birthdate || grantee.birthday || '',
+                course: matched.program_name || matched.programName || matched.course || grantee.course || grantee.program || '',
+                year: matched.year || matched.year_level || grantee.year || grantee.year_level || '',
                 status: specialReason,
                 remarks: item.remarks || (specialReason === 'On Leave of Absence (LOA)' ? 'On approved Leave of Absence' : `Categorized: ${specialReason}`)
             };
@@ -7963,8 +7970,10 @@ export function initMasterlistImport() {
                     item.matchedStudent = {
                         fullName: item.grantee?.name || '',
                         studentId: item.grantee?.student_id || '',
-                        course: item.grantee?.course || 'BSIT',
-                        year: item.grantee?.year || '1',
+                        birthdate: '',
+                        course: item.grantee?.course || '',
+                        program_name: item.grantee?.course || '',
+                        year: item.grantee?.year || '',
                         status: 'Not enrolled'
                     };
                 } else {

@@ -780,9 +780,12 @@ export class AnnexSyncService {
                     ? this.extractAuthenticSaNumber(prevSgRow)
                     : this.extractAuthenticSaNumber(student, grantee);
                 const gender = (student.gender || 'M').toUpperCase().startsWith('F') ? 'F' : 'M';
-                const bdate = student.birthdate || student.dateOfBirth || student.birthday || '01/01/2000';
-                const degree = student.course || student.programName || grantee.course || 'BSIT';
-                const yr = String(student.year || student.yearLevel || grantee.year || '1').replace(/[^0-9]/g, '') || '1';
+                const rawBdate = String(student.birthdate || student.dateOfBirth || student.birthday || grantee.birthdate || grantee.birthday || '').trim();
+                const bdate = (rawBdate.toUpperCase() === 'N/A' || rawBdate === '--') ? '' : rawBdate;
+                const rawDegree = String(student.program_name || student.programName || student.course || student.degree_program || grantee.course || grantee.program_name || '').trim();
+                const degree = (rawDegree.toUpperCase() === 'N/A' || rawDegree === '--') ? '' : rawDegree;
+                const rawYr = String(student.year || student.yearLevel || student.year_level || student.scholarYearLevel || grantee.year || grantee.year_level || '').trim();
+                const yr = rawYr ? rawYr.replace(/[^0-9]/g, '') : '';
                 const status = item.specialStatusReason || item.status || 'Not enrolled';
                 const remarks = item.remarks || (status === 'On Leave of Absence (LOA)' ? 'On approved Leave of Absence' : `Categorized: ${status}`);
 

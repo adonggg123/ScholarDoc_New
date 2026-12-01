@@ -353,8 +353,8 @@ async function fetchAndMapSuperAdminGranteesForActiveTerm() {
             scholarshipProgram,
             scholarship_type: scholarshipProgram,
             student_id: m.student_id || '',
-            course: m.course || m.program || '',
-            year: m.year || '1',
+            course: '',
+            year: '',
             academicYear: ay,
             semester: sem
         };
@@ -506,6 +506,7 @@ let needsReviewList = [];
 let activeResolutionItem = null;
 let activeResolutionSource = null;
 let activeResolutionItemKey = null;
+let activeResolutionFromReviewQueue = false;
 let dbRealtimeChannel = null;
 let isImportingSchoolStudents = false;
 
@@ -3872,10 +3873,15 @@ function renderForm3Table(items) {
             name = { lastName: l || 'N/A', firstName: f || 'N/A', mi: m ? m.charAt(0).toUpperCase() : '' };
         }
         const sa = AnnexSyncService.extractAuthenticSaNumber(student, grantee);
-        const bdate = student.birthdate || student.birthday || '01/01/2000';
-        const year = String(student.year || student.scholarYearLevel || student.year_level || grantee.year || grantee.year_level || '1').replace(/[^0-9]/g, '') || '1';
+        const cleanForm3Val = (v) => {
+            const s = String(v ?? '').trim();
+            return (!s || s.toUpperCase() === 'N/A' || s === '--') ? '' : s;
+        };
+        const bdate = cleanForm3Val(student.birthdate || student.dateOfBirth || student.birthday || grantee.birthdate || grantee.birthday) || 'N/A';
+        const rawYear = cleanForm3Val(student.year || student.scholarYearLevel || student.year_level || student.yearLevel || grantee.year || grantee.year_level);
+        const year = rawYear ? (rawYear.replace(/[^0-9]/g, '') || rawYear) : 'N/A';
         const studentId = student.studentId || student.student_no || student.studentNo || grantee.student_id || grantee.studentNo || 'N/A';
-        const degree = student.program_name || student.programName || student.course || grantee.course || grantee.program_name || 'BSIT';
+        const degree = cleanForm3Val(student.program_name || student.programName || student.course || student.degree_program || grantee.course || grantee.program_name || grantee.program) || 'N/A';
         const reason = item.specialStatusReason || 'Not enrolled';
         const remarks = item.remarks || (reason === 'On Leave of Absence (LOA)' ? 'On approved Leave of Absence' : `Categorized: ${reason}`);
         const itemKey = AnnexSyncService.getUniqueKey(item);
@@ -4074,7 +4080,121 @@ function renderReviewQueue(items) {
 }
 
 // ── 9. Review Resolution Actions ────────────────────────────────────
-function resolveReviewItem(reviewIndex, targetForm, specialReason = 'Not enrolled', remarks = '') {
+function normalizeBirthdateForDateInput(rawDate) {
+    const s = String(rawDate || '').trim();
+    if (!s) return '';
+    const upper = s.toUpperCase();
+    if (upper === 'N/A' || upper === 'NA' || upper === '--' || upper === '-' || upper === 'NULL' || upper === 'UNDEFINED') {
+        return '';
+    }
+    const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (isoMatch) {
+        return `${isoMatch[1]}-${isoMatch[2].padStart(2, '0')}-${isoMatch[3].padStart(2, '0')}`;
+    }
+    const slashYmd = s.match(/^(\d{4})\/(\d{1,2})\/(\d{1,2})$/);
+    if (slashYmd) {
+        return `${slashYmd[1]}-${slashYmd[2].padStart(2, '0')}-${slashYmd[3].padStart(2, '0')}`;
+    }
+    const slashMdy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (slashMdy) {
+        return `${slashMdy[3]}-${slashMdy[1].padStart(2, '0')}-${slashMdy[2].padStart(2, '0')}`;
+    }
+    const parsed = new Date(s);
+    if (!Number.isNaN(parsed.getTime())) {
+        const y = parsed.getFullYear();
+        const m = String(parsed.getMonth() + 1).padStart(2, '0');
+        const d = String(parsed.getDate()).padStart(2, '0');
+        if (y >= 1900 && y <= 2100) return `${y}-${m}-${d}`;
+    }
+    return '';
+}
+
+function normalizeSexForReviewInput(rawSex) {
+    const s = String(rawSex || '').trim();
+    if (!s) return '';
+    const upper = s.toUpperCase();
+    if (upper === 'N/A' || upper === 'NA' || upper === '--' || upper === '-') return '';
+    if (upper.startsWith('F')) return 'Female';
+    if (upper.startsWith('M')) return 'Male';
+    return '';
+}
+
+function normalizeYearLevelForReviewInput(rawYear) {
+    const s = String(rawYear || '').trim();
+    if (!s) return '';
+    const match = s.match(/[1-5]/);
+    return match ? match[0] : '';
+}
+
+function formatYearLevelDisplayLabel(yearVal) {
+    const clean = String(yearVal || '').replace(/[^0-9]/g, '');
+    if (!clean) return 'N/A';
+    if (clean === '1') return '1st Year';
+    if (clean === '2') return '2nd Year';
+    if (clean === '3') return '3rd Year';
+    if (clean === '4') return '4th Year';
+    return `${clean}th Year`;
+}
+
+function applyReviewStudentUpdates(item, studentUpdates) {
+    if (!item || !studentUpdates || typeof studentUpdates !== 'object') return;
+    const sex = String(studentUpdates.sex || '').trim();
+    const birthdate = String(studentUpdates.birthdate || '').trim();
+    const course = String(studentUpdates.course || '').trim();
+    const yearRaw = String(studentUpdates.yearLevel || '').trim();
+    const cleanYear = yearRaw ? (yearRaw.replace(/[^0-9]/g, '') || yearRaw) : '';
+
+    if (!item.matchedStudent) {
+        item.matchedStudent = {
+            fullName: item.grantee?.name || '',
+            studentId: item.grantee?.student_id || '',
+            birthdate: '',
+            course: item.grantee?.course || '',
+            program_name: item.grantee?.course || '',
+            year: item.grantee?.year || ''
+        };
+    }
+
+    if (sex) {
+        const shortSex = sex.toUpperCase().startsWith('F') ? 'F' : 'M';
+        item.matchedStudent.gender = sex;
+        item.matchedStudent.sex = shortSex;
+        item.matchedStudent.sex_at_birth = shortSex;
+        if (item.grantee) {
+            item.grantee.gender = sex;
+            item.grantee.sex = shortSex;
+        }
+    }
+
+    item.matchedStudent.birthdate = birthdate;
+    item.matchedStudent.birthday = birthdate;
+    item.matchedStudent.dateOfBirth = birthdate;
+    if (item.grantee) {
+        item.grantee.birthdate = birthdate;
+        item.grantee.birthday = birthdate;
+    }
+
+    item.matchedStudent.course = course;
+    item.matchedStudent.program_name = course;
+    item.matchedStudent.programName = course;
+    item.matchedStudent.degree_program = course;
+    if (item.grantee) {
+        item.grantee.course = course;
+        item.grantee.program = course;
+        item.grantee.program_name = course;
+    }
+
+    item.matchedStudent.year = cleanYear;
+    item.matchedStudent.year_level = cleanYear;
+    item.matchedStudent.yearLevel = cleanYear;
+    item.matchedStudent.scholarYearLevel = cleanYear;
+    if (item.grantee) {
+        item.grantee.year = cleanYear;
+        item.grantee.year_level = cleanYear;
+    }
+}
+
+function resolveReviewItem(reviewIndex, targetForm, specialReason = 'Not enrolled', remarks = '', studentUpdates = null) {
     const item = needsReviewList[reviewIndex];
     if (!item) return;
 
@@ -4094,6 +4214,7 @@ function resolveReviewItem(reviewIndex, targetForm, specialReason = 'Not enrolle
         } else {
             item.matchedStudent.status = 'Enrolled';
         }
+        applyReviewStudentUpdates(item, studentUpdates);
         verifiedForm2List.push(item);
         showToast(`Approved ${item.grantee?.name || 'Grantee'} to Form 2 (Enrolled)`, 'check-circle');
     } else {
@@ -4105,13 +4226,16 @@ function resolveReviewItem(reviewIndex, targetForm, specialReason = 'Not enrolle
             item.matchedStudent = {
                 fullName: item.grantee?.name || '',
                 studentId: item.grantee?.student_id || '',
-                course: item.grantee?.course || 'BSIT',
-                year: item.grantee?.year || '1',
+                birthdate: '',
+                course: item.grantee?.course || '',
+                program_name: item.grantee?.course || '',
+                year: item.grantee?.year || '',
                 status: specialReason
             };
         } else {
             item.matchedStudent.status = specialReason;
         }
+        applyReviewStudentUpdates(item, studentUpdates);
         verifiedForm3List.push(item);
         showToast(`Categorized ${item.grantee?.name || 'Grantee'} to Form 3 (${specialReason})`, 'tag');
     }
@@ -4182,6 +4306,91 @@ const modalTargetForm = document.getElementById('modal-target-form');
 const modalForm3ReasonGroup = document.getElementById('modal-form3-reason-group');
 const modalForm3Reason = document.getElementById('modal-form3-reason');
 const modalRemarks = document.getElementById('modal-remarks');
+const modalReviewStudentFieldsSection = document.getElementById('modal-review-student-fields-section');
+const modalReviewInputSex = document.getElementById('modal-review-input-sex');
+const modalReviewInputBirthdate = document.getElementById('modal-review-input-birthdate');
+const modalReviewInputCourse = document.getElementById('modal-review-input-course');
+const modalReviewInputYear = document.getElementById('modal-review-input-year');
+const modalReviewCourseSuggestions = document.getElementById('modal-review-course-suggestions');
+
+function populateReviewCourseSuggestions() {
+    if (!modalReviewCourseSuggestions) return;
+    const defaults = [
+        'Bachelor of Science in Information Technology',
+        'Bachelor of Science in Food Processing Technology',
+        'Bachelor of Technology and Livelihood Education',
+        'Bachelor of Technical-Vocational Teacher Education',
+        'Bachelor of Science in Computer Science',
+        'Bachelor of Science in Electrical Engineering',
+        'Bachelor of Science in Civil Engineering',
+        'Bachelor of Science in Mechanical Engineering',
+        'Bachelor of Science in Business Administration',
+        'Bachelor of Science in Hospitality Management',
+        'Bachelor of Science in Tourism Management',
+        'BSIT',
+        'BFPT',
+        'BTLED',
+        'BTVTED'
+    ];
+    const seen = new Set();
+    const list = [];
+    const addUnique = (val) => {
+        const clean = String(val || '').trim();
+        if (!clean || clean.toUpperCase() === 'N/A' || clean === '--') return;
+        const key = clean.toLowerCase();
+        if (!seen.has(key)) {
+            seen.add(key);
+            list.push(clean);
+        }
+    };
+    (rawSchoolStudents || []).forEach(st => {
+        addUnique(st.program_name || st.programName || st.course);
+    });
+    defaults.forEach(addUnique);
+    modalReviewCourseSuggestions.innerHTML = list
+        .map(c => `<option value="${escapeHtmlAttr(c)}"></option>`)
+        .join('');
+}
+
+function getReviewStudentUpdatesFromModal() {
+    if (!activeResolutionFromReviewQueue) return null;
+    return {
+        sex: (modalReviewInputSex?.value || '').trim(),
+        birthdate: (modalReviewInputBirthdate?.value || '').trim(),
+        course: (modalReviewInputCourse?.value || '').trim(),
+        yearLevel: (modalReviewInputYear?.value || '').trim()
+    };
+}
+
+// Keep top Student Details Summary in sync when Registrar edits Review Queue inputs
+if (modalReviewInputSex) {
+    modalReviewInputSex.addEventListener('change', () => {
+        if (activeResolutionFromReviewQueue && modalGender) {
+            modalGender.textContent = modalReviewInputSex.value || 'N/A';
+        }
+    });
+}
+if (modalReviewInputBirthdate) {
+    modalReviewInputBirthdate.addEventListener('change', () => {
+        if (activeResolutionFromReviewQueue && modalBirthdate) {
+            modalBirthdate.textContent = modalReviewInputBirthdate.value || 'N/A';
+        }
+    });
+}
+if (modalReviewInputCourse) {
+    modalReviewInputCourse.addEventListener('input', () => {
+        if (activeResolutionFromReviewQueue && modalProgram) {
+            modalProgram.textContent = modalReviewInputCourse.value.trim() || 'N/A';
+        }
+    });
+}
+if (modalReviewInputYear) {
+    modalReviewInputYear.addEventListener('change', () => {
+        if (activeResolutionFromReviewQueue && modalYearLevel) {
+            modalYearLevel.textContent = modalReviewInputYear.value ? formatYearLevelDisplayLabel(modalReviewInputYear.value) : 'N/A';
+        }
+    });
+}
 
 function getItemDisplayName(item) {
     if (!item) return 'Grantee';
@@ -4224,7 +4433,8 @@ function executeClassifyUnderForm3() {
 
     if (activeResolutionSource === 'review') {
         const revIdx = needsReviewList.findIndex(x => AnnexSyncService.isSameStudent(x, activeResolutionItem) || AnnexSyncService.getUniqueKey(x) === activeResolutionItemKey);
-        resolveReviewItem(revIdx !== -1 ? revIdx : 0, 'form3', reason, remarks);
+        const studentUpdates = getReviewStudentUpdatesFromModal();
+        resolveReviewItem(revIdx !== -1 ? revIdx : 0, 'form3', reason, remarks, studentUpdates);
         closeResolutionModal();
         return;
     }
@@ -4304,7 +4514,8 @@ function executeReclassifyToForm2() {
 
     if (activeResolutionSource === 'review') {
         const revIdx = needsReviewList.findIndex(x => AnnexSyncService.isSameStudent(x, activeResolutionItem) || AnnexSyncService.getUniqueKey(x) === activeResolutionItemKey);
-        resolveReviewItem(revIdx !== -1 ? revIdx : 0, 'form2', 'Enrolled', remarks);
+        const studentUpdates = getReviewStudentUpdatesFromModal();
+        resolveReviewItem(revIdx !== -1 ? revIdx : 0, 'form2', 'Enrolled', remarks, studentUpdates);
         closeResolutionModal();
         return;
     }
@@ -4375,11 +4586,12 @@ function executeReclassifyToForm2() {
     closeResolutionModal();
 }
 
-function openStudentDetailsModal(item, source = 'form2', index = -1) {
+function openStudentDetailsModal(item, source = 'form2', index = -1, options = {}) {
     if (!item) return;
     activeResolutionSource = source;
     activeResolutionItem = item;
     activeResolutionItemKey = AnnexSyncService.getUniqueKey(item);
+    activeResolutionFromReviewQueue = Boolean(source === 'review' && options && options.fromReviewQueue === true);
 
     const grantee = item.grantee || {};
     const student = item.matchedStudent || {};
@@ -4415,12 +4627,17 @@ function openStudentDetailsModal(item, source = 'form2', index = -1) {
     if (modalSaNumber) modalSaNumber.textContent = sa;
 
     // 5. Degree Program
-    const degree = student.program_name || student.programName || student.course || grantee.course || grantee.program_name || 'BSIT';
+    const rawDegreeModal = String(student.program_name || student.programName || student.course || student.degree_program || grantee.course || grantee.program_name || grantee.program || '').trim();
+    const degree = (source === 'form3' || source === 'review')
+        ? ((rawDegreeModal && rawDegreeModal.toUpperCase() !== 'N/A' && rawDegreeModal !== '--') ? rawDegreeModal : 'N/A')
+        : (rawDegreeModal || 'BSIT');
     if (modalProgram) modalProgram.textContent = degree;
 
     // 6. Year Level
-    const yearRaw = String(student.year || student.scholarYearLevel || student.year_level || grantee.year || grantee.year_level || '1').replace(/[^0-9]/g, '') || '1';
-    const yearFormatted = yearRaw === '1' ? '1st Year' : yearRaw === '2' ? '2nd Year' : yearRaw === '3' ? '3rd Year' : yearRaw === '4' ? '4th Year' : `${yearRaw}th Year`;
+    const rawYearModal = String(student.year || student.scholarYearLevel || student.year_level || student.yearLevel || grantee.year || grantee.year_level || '').replace(/[^0-9]/g, '');
+    const yearFormatted = (source === 'form3' || source === 'review')
+        ? (rawYearModal ? formatYearLevelDisplayLabel(rawYearModal) : 'N/A')
+        : formatYearLevelDisplayLabel(rawYearModal || '1');
     if (modalYearLevel) modalYearLevel.textContent = yearFormatted;
 
     // 7. Sex / Gender
@@ -4429,7 +4646,10 @@ function openStudentDetailsModal(item, source = 'form2', index = -1) {
     if (modalGender) modalGender.textContent = genderFormatted;
 
     // 8. Birthdate
-    const bdate = student.birthdate || student.birthday || grantee.birthdate || grantee.birthday || 'N/A';
+    const rawBdateModal = String(student.birthdate || student.dateOfBirth || student.birthday || grantee.birthdate || grantee.birthday || '').trim();
+    const bdate = (source === 'form3' || source === 'review')
+        ? ((rawBdateModal && rawBdateModal.toUpperCase() !== 'N/A' && rawBdateModal !== '--') ? rawBdateModal : 'N/A')
+        : (rawBdateModal || 'N/A');
     if (modalBirthdate) modalBirthdate.textContent = bdate;
 
     // 9. Batch
@@ -4457,6 +4677,34 @@ function openStudentDetailsModal(item, source = 'form2', index = -1) {
             modalStatusBadge.textContent = 'Pending Review Queue';
             modalStatusBadge.style.background = 'rgba(229, 57, 53, 0.12)';
             modalStatusBadge.style.color = '#D32F2F';
+        }
+    }
+
+    // 11b. Needs Review Queue ONLY: Show & pre-fill editable Sex, Birthdate, Course, Year Level inputs
+    if (modalReviewStudentFieldsSection) {
+        if (activeResolutionFromReviewQueue) {
+            modalReviewStudentFieldsSection.style.display = 'flex';
+            populateReviewCourseSuggestions();
+
+            const rawSexInput = student.gender || student.sex || student.sex_at_birth || grantee.gender || grantee.sex || '';
+            const prefilledSex = normalizeSexForReviewInput(rawSexInput);
+            if (modalReviewInputSex) modalReviewInputSex.value = prefilledSex;
+            if (modalGender && !prefilledSex) modalGender.textContent = 'N/A';
+
+            const rawBdateInput = student.birthdate || student.dateOfBirth || student.birthday || grantee.birthdate || grantee.birthday || '';
+            const prefilledBdate = normalizeBirthdateForDateInput(rawBdateInput);
+            if (modalReviewInputBirthdate) modalReviewInputBirthdate.value = prefilledBdate;
+
+            const rawCourseInput = String(student.program_name || student.programName || student.course || student.degree_program || grantee.course || grantee.program_name || grantee.program || '').trim();
+            const cleanCourseInput = (rawCourseInput.toUpperCase() === 'N/A' || rawCourseInput === '--') ? '' : rawCourseInput;
+            if (modalReviewInputCourse) modalReviewInputCourse.value = cleanCourseInput;
+            if (modalProgram && !cleanCourseInput) modalProgram.textContent = 'N/A';
+
+            const rawYearInput = student.year || student.scholarYearLevel || student.year_level || student.yearLevel || grantee.year || grantee.year_level || '';
+            const prefilledYear = normalizeYearLevelForReviewInput(rawYearInput);
+            if (modalReviewInputYear) modalReviewInputYear.value = prefilledYear;
+        } else {
+            modalReviewStudentFieldsSection.style.display = 'none';
         }
     }
 
@@ -4502,13 +4750,15 @@ function openStudentDetailsModal(item, source = 'form2', index = -1) {
 function openResolutionModal(reviewIndex) {
     const item = needsReviewList[reviewIndex];
     if (!item) return;
-    openStudentDetailsModal(item, 'review', reviewIndex);
+    openStudentDetailsModal(item, 'review', reviewIndex, { fromReviewQueue: true });
 }
 
 function closeResolutionModal() {
     activeResolutionItem = null;
     activeResolutionSource = null;
     activeResolutionItemKey = null;
+    activeResolutionFromReviewQueue = false;
+    if (modalReviewStudentFieldsSection) modalReviewStudentFieldsSection.style.display = 'none';
     if (resModal) resModal.style.display = 'none';
 }
 
@@ -4557,7 +4807,7 @@ if (btnConfirmRes) {
         const targetForm = modalTargetForm ? modalTargetForm.value : 'form2';
         if (targetForm === 'form3') {
             executeClassifyUnderForm3();
-        } else if (activeResolutionSource === 'form3') {
+        } else if (activeResolutionSource === 'form3' || activeResolutionSource === 'review') {
             executeReclassifyToForm2();
         } else {
             // Stay in Form 2, update remarks
@@ -4601,8 +4851,10 @@ if (btnAutoResolveAll) {
                 item.matchedStudent = {
                     fullName: item.grantee?.name || '',
                     studentId: item.grantee?.student_id || '',
-                    course: item.grantee?.course || 'BSIT',
-                    year: item.grantee?.year || '1',
+                    birthdate: '',
+                    course: item.grantee?.course || '',
+                    program_name: item.grantee?.course || '',
+                    year: item.grantee?.year || '',
                     status: 'Not enrolled'
                 };
             } else {
@@ -5379,9 +5631,9 @@ async function exportForm3Excel() {
                 middleName: grantee.middle_name || grantee.middleName || matched.middleName || matched.middle_name || '',
                 batch: resolveGranteeBatch(grantee || matched),
                 gender: matched.gender || grantee.gender || 'M',
-                birthdate: matched.birthdate || matched.birthday || grantee.birthdate || grantee.birthday || '',
-                course: matched.course || grantee.course || grantee.program || '',
-                year: matched.year || grantee.year || '1',
+                birthdate: matched.birthdate || matched.dateOfBirth || matched.birthday || grantee.birthdate || grantee.birthday || '',
+                course: matched.program_name || matched.programName || matched.course || grantee.course || grantee.program || '',
+                year: matched.year || matched.year_level || grantee.year || grantee.year_level || '',
                 status: specialReason,
                 remarks: item.remarks || (specialReason === 'On Leave of Absence (LOA)' ? 'On approved Leave of Absence' : `Categorized: ${specialReason}`)
             };

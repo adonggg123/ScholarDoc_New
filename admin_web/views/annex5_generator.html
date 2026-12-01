@@ -902,6 +902,73 @@
                     </div>
                 </div>
 
+                <!-- Review-Only Editable Student Information (Visible ONLY when opened from Needs Review Queue) -->
+                <div id="modal-review-student-fields-section"
+                    style="display: none; background: rgba(30, 136, 229, 0.03); border: 1.5px solid rgba(30, 136, 229, 0.22); border-radius: 14px; padding: 16px; flex-direction: column; gap: 12px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                        <span style="font-size: 11px; font-weight: 800; color: var(--primary-color); text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
+                            <i class="icon-user" style="font-size: 13px; color: #1E88E5;"></i> Student Information (Update Before Form 3)
+                        </span>
+                        <span style="font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: rgba(229, 57, 53, 0.1); color: #D32F2F;">
+                            Needs Review Queue
+                        </span>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <!-- Sex -->
+                        <div>
+                            <label for="modal-review-input-sex"
+                                style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 5px;">
+                                Sex
+                            </label>
+                            <select id="modal-review-input-sex"
+                                style="width: 100%; padding: 9px 12px; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--surface-color); color: var(--text-primary); outline: none;">
+                                <option value="">-- Select Sex --</option>
+                                <option value="Male">Male</option>
+                                <option value="Female">Female</option>
+                            </select>
+                        </div>
+
+                        <!-- Birthdate -->
+                        <div>
+                            <label for="modal-review-input-birthdate"
+                                style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 5px;">
+                                Birthdate
+                            </label>
+                            <input type="date" id="modal-review-input-birthdate"
+                                style="width: 100%; padding: 8px 12px; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--surface-color); color: var(--text-primary); outline: none;">
+                        </div>
+
+                        <!-- Course -->
+                        <div>
+                            <label for="modal-review-input-course"
+                                style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 5px;">
+                                Course
+                            </label>
+                            <input type="text" id="modal-review-input-course" list="modal-review-course-suggestions"
+                                placeholder="e.g. Bachelor of Science in Information Technology"
+                                style="width: 100%; padding: 9px 12px; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--surface-color); color: var(--text-primary); outline: none;">
+                            <datalist id="modal-review-course-suggestions"></datalist>
+                        </div>
+
+                        <!-- Year Level -->
+                        <div>
+                            <label for="modal-review-input-year"
+                                style="display: block; font-size: 12px; font-weight: 700; color: var(--text-secondary); margin-bottom: 5px;">
+                                Year Level
+                            </label>
+                            <select id="modal-review-input-year"
+                                style="width: 100%; padding: 9px 12px; border: 1.5px solid var(--border-color); border-radius: 10px; font-size: 13px; font-weight: 600; background: var(--surface-color); color: var(--text-primary); outline: none;">
+                                <option value="">-- Select Year Level --</option>
+                                <option value="1">1st Year</option>
+                                <option value="2">2nd Year</option>
+                                <option value="3">3rd Year</option>
+                                <option value="4">4th Year</option>
+                                <option value="5">5th Year</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Form Categorization & Status Reason Section -->
                 <div style="background: rgba(15, 50, 96, 0.02); border: 1.5px solid var(--border-color); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
                     <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">

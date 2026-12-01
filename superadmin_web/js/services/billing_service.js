@@ -793,19 +793,17 @@ export class BillingService {
             let gender = String(s.gender || s.sex || 'M').toUpperCase();
             gender = gender.startsWith('F') ? 'F' : 'M';
 
-            let rawYear = String(s.year || s.yearLevel || s.scholarYearLevel || '1');
-            let year = rawYear.includes('1') ? '1' :
-                rawYear.includes('2') ? '2' :
-                    rawYear.includes('3') ? '3' :
-                        rawYear.includes('4') ? '4' : rawYear;
+            let rawYear = String(s.year || s.yearLevel || s.scholarYearLevel || '').trim();
+            let year = rawYear ? (rawYear.replace(/[^0-9]/g, '') || rawYear) : 'N/A';
 
             const family = s.familyDetails || {};
             const sa = String(s.saNumber || family.saNumber || s.tesAppNumber || s.tesApplicationNumber || '').trim();
-            const course = String(s.course || s.program || s.degreeProgram || '').trim();
+            const rawCourse = String(s.course || s.program || s.degreeProgram || '').trim();
+            const course = (rawCourse === '' || rawCourse.toUpperCase() === 'N/A' || rawCourse === '--') ? 'N/A' : rawCourse;
 
             let bdate = String(s.birthdate || s.birthday || '').trim();
-            if (bdate === '' || bdate.toUpperCase() === 'N/A') {
-                bdate = '01/01/2000';
+            if (bdate === '' || bdate.toUpperCase() === 'N/A' || bdate === '--') {
+                bdate = 'N/A';
             } else if (/^\d{4}-\d{2}-\d{2}/.test(bdate)) {
                 const [y, m, d] = bdate.split('T')[0].split('-');
                 bdate = `${m}/${d}/${y}`;
